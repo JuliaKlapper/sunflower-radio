@@ -1,0 +1,146 @@
+Sunflower Radio
+===============
+
+A DAB+ radio controller for the Raspberry Pi, using the DAB+-receiver board
+from uGreen. A single async Python service owns the proprietary `radio_cli`
+board, the rotary encoder, and a FastAPI HTTP+SSE API; a statically-exported
+Next.js UI (served by the same process) and the physical knob are both
+first-class control surfaces that converge in real time via server-authoritative
+Server-Sent Events.
+
+> **Attribution / licence.** `sunflower-radio` is a derivative work of
+> [`simple-dab-radio`](https://github.com/bablokb/simple-dab-radio.git) by
+> Bernhard Bablok and remains licensed under the **GPL-3.0** (see `LICENSE`).
+
+
+Hardware Requirements
+---------------------
+
+- A Raspberry Pi (Pi Zero 2 W recommended)
+- The DAB+ board from uGreen (with long pins or a pin-multiplexer board)
+- A rotary encoder
+- Jumper wires
+- A speaker connected to the Pi's 3.5 mm analogue output
+
+
+Hardware Setup
+--------------
+
+Attach the DAB board to the Pi. Connect the rotary encoder as follows:
+
+| Encoder pin | GPIO |
+|-------------|------|
+| CLK         | 17   |
+| DATA        | 27   |
+| SW (button) | 22   |
+| Vcc         | 3V3  |
+| GND         | GND  |
+
+
+Software Setup
+--------------
+
+**1. Install `radio_cli`**
+
+Copy the `radio_cli` binary from uGreen to `/usr/local/sbin/radio_cli` and
+follow uGreen's guide to configure the board. Verify it works:
+
+    radio_cli -b D -o 0    # boot the board, use analogue output
+
+**2. Run an initial scan**
+
+    radio_cli -b D -u
+    cp ensemblescan__.json /root/stations.json
+
+This writes the station list to `/root/stations.json`. The service loads this
+file on startup and reloads it on demand via the Rescan button in the UI.
+
+**3. Clone and install**
+
+    git clone https://github.com/JuliaKlapper/sunflower-radio.git
+    cd sunflower-radio
+    sudo tools/install
+
+`tools/install` will:
+
+- Create a venv at `/opt/sunflower-radio/venv` and install Python deps
+- Deploy `pi-backend/sunflower_radio/` and the pre-built `web/out/` UI
+- Add the rotary-encoder overlay to `/boot/firmware/config.txt`
+- Enable and start `sunflower-radio.service` (replaces the legacy `dabboard.service`)
+
+A reboot is not required; the service starts immediately. To rebuild and
+redeploy after code changes:
+
+    npm --prefix web run build   # rebuild the static UI
+    tools/deploy                 # rsync to the Pi
+    tools/restart                # restart the service
+
+
+Usage
+-----
+
+**Physical knob**
+
+- Turn: adjust volume
+- Press once: switch to station-tuning mode
+- Turn: change station
+- Press again: switch back to volume mode
+
+**Web UI**
+
+Open `http://<pi-hostname-or-ip>/` in any browser on the same network. The
+sunflower dial, stepper, and volume slider all update live via SSE — changes
+from the knob or another browser are reflected immediately on every client.
+
+**Rescan**
+
+Press the Rescan button (or `POST /api/scan`) to scan all DAB+ frequencies.
+The board is restarted during the scan (~30 s); audio resumes on the
+previously selected station once the scan completes.
+
+
+API
+---
+
+All endpoints are unversioned under `/api`:
+
+| Method | Path            | Description                              |
+|--------|-----------------|------------------------------------------|
+| GET    | `/api/state`    | Current `{volume, station, advisory}`    |
+| GET    | `/api/stations` | Station list `[{id, name}]`              |
+| GET    | `/api/events`   | SSE stream of `state` events             |
+| POST   | `/api/volume`   | `{volume: 0–100}` — set volume           |
+| POST   | `/api/station`  | `{id}` — tune to station by id          |
+| POST   | `/api/scan`     | Full ensemble rescan                     |
+
+Error responses use `{error: {code, message}}` with standard HTTP status codes
+(`400 bad_request`, `404 station_not_found`, `409 radio_busy`, `503 radio_unavailable`).
+
+
+Repository Layout
+-----------------
+
+    pi-backend/    async Python service (FastAPI + rotary + radio_cli wrapper)
+    web/           Next.js static-export UI
+    tools/         install / deploy / check / smoke scripts
+
+
+Development
+-----------
+
+    # Quality gate (run after any code change; pre-commit hook also runs --fast)
+    tools/check
+
+    # Scope to one component
+    tools/check pi-backend
+    tools/check web
+
+    # Auto-fix lint/format issues
+    tools/check --fix
+
+    # Fast (no Playwright e2e) — what the pre-commit hook runs
+    tools/check --fast
+
+First-time setup wires the pre-commit hook:
+
+    tools/setup

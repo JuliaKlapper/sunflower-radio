@@ -82,15 +82,24 @@ Usage
 **Physical knob**
 
 - Turn: adjust volume
-- Press once: switch to station-tuning mode
+- Press once (short): switch to station-tuning mode
 - Turn: change station
-- Press again: switch back to volume mode
+- Press again (short): switch back to volume mode
+- **Hold ≥ 2 s (long press): trigger a full ensemble rescan** (same as the web
+  Rescan button); audio resumes on the previously selected station when it
+  completes
 
 **Web UI**
 
-Open `http://<pi-hostname-or-ip>/` in any browser on the same network. The
+Open the radio at its stable mDNS address on any network the Pi is on
+(home or the hotspot fallback):
+
+    http://raspberrypi.local
+
+(or `http://<pi-hostname-or-ip>/` if mDNS is unavailable on your device). The
 sunflower dial, stepper, and volume slider all update live via SSE — changes
-from the knob or another browser are reflected immediately on every client.
+from the knob or another browser are reflected immediately on every client. For the WiFi
+fallback + stable-address setup, run `sudo tools/network-setup` on the Pi.
 
 **Rescan**
 

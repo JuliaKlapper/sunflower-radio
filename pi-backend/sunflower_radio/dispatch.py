@@ -15,6 +15,8 @@ only on the board argv keep working without an SSE layer.
 
 import enum
 import logging
+import time
+from collections.abc import Callable
 from typing import Any
 
 from sunflower_radio.broadcaster import Broadcaster, Snapshot
@@ -24,6 +26,11 @@ from sunflower_radio.state import RadioState, Selection
 from sunflower_radio.stations import parse_stations
 
 logger = logging.getLogger("sunflower_radio")
+
+# Holding the push button at least this long triggers a full rescan; a shorter
+# press keeps its legacy meaning (toggle VOLUME ↔ TUNER). The button emits one
+# key-down and one key-up with no autorepeat, so "held" is just the interval.
+LONG_PRESS_SECONDS = 2.0
 
 
 class StationNotFound(Exception):
@@ -51,12 +58,15 @@ class Dispatcher:
         state: RadioState,
         radio_cli: RadioCli,
         broadcaster: Broadcaster | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._state = state
         self._cli = radio_cli
         self._broadcaster = broadcaster
         self._mode = Mode.VOLUME
         self._scanning = False
+        self._clock = clock
+        self._pressed_at: float | None = None
 
     # ----------------------------------------------------------------- rotary
     async def run(self, source: EventSource) -> None:
@@ -66,7 +76,21 @@ class Dispatcher:
 
     async def handle(self, event: Event) -> None:
         if isinstance(event, ButtonEvent):
-            if not event.pressed:  # toggle on release, matching the legacy key_up
+            if event.pressed:
+                self._pressed_at = self._clock()
+                return
+            pressed_at, self._pressed_at = self._pressed_at, None
+            # A stray release (no recorded press) has no duration → treat as short.
+            held = None if pressed_at is None else self._clock() - pressed_at
+            if held is not None and held >= LONG_PRESS_SECONDS:
+                logger.info("long-press (%.1fs) → rescan", held)
+                try:
+                    await self.scan()
+                except RadioBusy:
+                    logger.info("long-press scan ignored: scan already running")
+                except Exception:  # a board/scan failure must not kill the rotary loop
+                    logger.exception("long-press scan failed")
+            else:  # short press (or stray release) toggles mode, matching legacy key_up
                 self._mode = Mode.TUNER if self._mode is Mode.VOLUME else Mode.VOLUME
                 logger.info("mode → %s", self._mode.name)
             return

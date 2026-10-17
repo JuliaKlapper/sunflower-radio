@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+#
+# tools/network-setup — make home WiFi preferred and the hotspot the fallback.
+#
+# Run THIS ON THE PI (it drives the local NetworkManager). Idempotent and safe to
+# re-run: it only raises the home connection's autoconnect priority above the
+# already-provisioned hotspot-wifi fallback, then reports the result and the
+# stable mDNS address. It NEVER prints or stores a WiFi password.
+#
+# Reverting is a one-liner:
+#   nmcli con mod home-wifi connection.autoconnect-priority 0
+set -euo pipefail
+
+# Modifying a system NM connection needs root (the Pi has passwordless sudo).
+if [ "$(id -u)" -ne 0 ]; then
+  echo "✗ run as root: sudo tools/network-setup" >&2
+  exit 1
+fi
+
+HOME_CON="${SUNFLOWER_HOME_CON:-home-wifi}"     # native-NM home connection
+HOTSPOT_CON="${SUNFLOWER_HOTSPOT_CON:-netplan-wlan0-hotspot-wifi}"  # netplan-managed fallback
+HOME_PRIORITY=10                                    # > the hotspot's 0 → home wins when both are seen
+
+if ! nmcli -t -f NAME con show | grep -qx "$HOME_CON"; then
+  echo "✗ home connection '$HOME_CON' not found."
+  echo "  Add it once on the Pi (credentials stay on the device, never in git):"
+  echo "    nmcli dev wifi connect '<home-ssid>' password '<home-password>'"
+  echo "  or override the name: SUNFLOWER_HOME_CON=<name> tools/network-setup"
+  exit 1
+fi
+
+echo "▶ preferring home ('$HOME_CON') over the hotspot fallback"
+nmcli con mod "$HOME_CON" connection.autoconnect-priority "$HOME_PRIORITY"
+
+if ! nmcli -t -f NAME con show | grep -qx "$HOTSPOT_CON"; then
+  echo "⚠ hotspot fallback '$HOTSPOT_CON' not found — the Pi has no auto-fallback."
+  echo "  Provision it once on the Pi (credentials stay on the device, never in git):"
+  echo "    nmcli dev wifi connect 'hotspot-wifi' password '<hotspot-password>'"
+fi
+
+echo
+echo "▶ WiFi connection priorities (higher wins):"
+nmcli -t -f NAME,AUTOCONNECT,AUTOCONNECT-PRIORITY con show
+
+echo
+if systemctl is-active --quiet avahi-daemon; then
+  echo "✓ avahi-daemon active — mDNS name resolution is up"
+else
+  echo "⚠ avahi-daemon is NOT active; the .local address will not resolve."
+  echo "  sudo systemctl enable --now avahi-daemon"
+fi
+
+echo "✓ Stable address: http://$(hostname).local"

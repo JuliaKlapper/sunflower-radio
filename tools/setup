@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # tools/setup — one-time developer setup. Wires the repo-local git hooks so the
-# backpressure gate (tools/check --fast) runs on every commit.
+# gitleaks secret scan + backpressure gate (tools/check --fast) run on every commit.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,4 +11,5 @@ git config core.hooksPath tools/git-hooks
 chmod +x tools/git-hooks/* tools/check tools/setup 2>/dev/null || true
 
 echo "git hooksPath -> $(git config core.hooksPath)"
-echo "setup complete. Commits now run 'tools/check --fast' (report-only)."
+command -v gitleaks >/dev/null 2>&1 || echo "WARNING: gitleaks not installed — commits will be blocked until you 'brew install gitleaks'." >&2
+echo "setup complete. Commits now run gitleaks + 'tools/check --fast' (report-only)."

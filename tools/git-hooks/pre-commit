@@ -1,11 +1,24 @@
 #!/usr/bin/env bash
 #
-# pre-commit — backpressure gate. Runs the fast check (lint + types + unit
-# tests, NO Playwright e2e) and blocks the commit if it fails.
+# pre-commit — backpressure gate. Scans the staged changes for secrets
+# (gitleaks), then runs the fast check (lint + types + unit tests, NO
+# Playwright e2e) and blocks the commit if either fails.
 #
 # Report-only with ZERO side effects: it never formats, fixes, or re-stages
 # files. Fix issues yourself (e.g. `tools/check --fix`) and re-commit.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks not found — commit aborted (brew install gitleaks)." >&2
+  exit 1
+fi
+
+if ! gitleaks git "$ROOT" --pre-commit --staged --redact --no-banner; then
+  echo
+  echo "pre-commit: gitleaks found a secret in the staged changes — commit aborted." >&2
+  echo "            remove it from the staged files and commit again." >&2
+  exit 1
+fi
 
 if ! "$ROOT/tools/check" --fast; then
   echo

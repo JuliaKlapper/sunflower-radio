@@ -40,6 +40,11 @@ class RadioState:
     volume: int = 25
     station_index: int = 0
     advisory: str | None = field(default=None)
+    # Live reception of the currently-tuned station, pushed on the SSE
+    # snapshot: {fic,rssi,valid} or None before the first read. `station_text` is
+    # the live now-playing label, or None when empty/stale.
+    signal: dict[str, Any] | None = field(default=None)
+    station_text: str | None = field(default=None)
 
     @property
     def raw_volume(self) -> int:
@@ -101,4 +106,6 @@ class RadioState:
             "volume": self.volume,
             "station": None if station is None else {"id": station.id, "name": station.name},
             "advisory": self.advisory,
+            "signal": self.signal,
+            "stationText": self.station_text,
         }

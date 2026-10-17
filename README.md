@@ -101,6 +101,24 @@ sunflower dial, stepper, and volume slider all update live via SSE — changes
 from the knob or another browser are reflected immediately on every client. For the WiFi
 fallback + stable-address setup, run `sudo tools/network-setup` on the Pi.
 
+**Station list**
+
+Below the volume slider, a scrollable list shows every scanned station in
+positional order with its scan-time signal quality: 5 signal bars, the
+numeric FIC (0–100), and a secondary `rssi` reading. Marginal stations
+(FIC below 50) are greyed but stay fully legible — nothing is hidden,
+sorted, or auto-skipped. Tapping a row tunes it immediately.
+
+**Live signal + now-playing**
+
+Under the sunflower dial, a live gauge shows the currently-tuned station's
+reception — 5 signal bars, the numeric FIC (0–100), and a secondary `rssi`
+readout — refreshed about every 4 seconds while at least one browser is
+connected. A now-playing line appears for stations that broadcast text and
+hides when there is none. The live read only runs while someone is watching;
+every tune is logged with its FIC/rssi even with no browser open, so the road
+story is in `tools/logs` regardless.
+
 **Rescan**
 
 Press the Rescan button (or `POST /api/scan`) to scan all DAB+ frequencies.
@@ -115,8 +133,8 @@ All endpoints are unversioned under `/api`:
 
 | Method | Path            | Description                              |
 |--------|-----------------|------------------------------------------|
-| GET    | `/api/state`    | Current `{volume, station, advisory}`    |
-| GET    | `/api/stations` | Station list `[{id, name}]`              |
+| GET    | `/api/state`    | Current `{volume, station, advisory, signal, stationText}` |
+| GET    | `/api/stations` | Station list `[{id, name, quality:{fic,rssi,valid}}]` |
 | GET    | `/api/events`   | SSE stream of `state` events             |
 | POST   | `/api/volume`   | `{volume: 0–100}` — set volume           |
 | POST   | `/api/station`  | `{id}` — tune to station by id          |

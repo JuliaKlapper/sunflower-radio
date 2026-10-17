@@ -1,0 +1,3 @@
+Running with DAB firmware 3.2.1
+SPI bus enabled
+{"message": "digrad_status", "DigradStatus": {"hardmute": 0, "acq": 1, "valid": 1, "rssi": 50, "snr": 240, "FIC_quality": 63, "cnr": 22, "FIB_error_count": 0, "tune_freq": 227360, "tune_index": 2}}

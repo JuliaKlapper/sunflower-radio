@@ -20,6 +20,56 @@ from typing import Any, cast
 # binary actually uses this name). The JSON is NOT printed to stdout.
 _SCAN_FILENAME = "ensemblescan__.json"
 
+# `-z <sec>`: how long `station_text()` waits for fresh now-playing text before
+# giving up (the soak test saw ~1-in-3 `-D` calls stall ~4 s and return the
+# banner instead of a label). Kept off the hot tune path (Phase 2 cadence).
+_STATION_TEXT_WAIT = 5
+
+# Banner / preamble lines `radio_cli` prints ahead of (or instead of) the real
+# station-text label; the soak test confirmed a `-D` call may return ONLY these.
+# `_parse_station_text` drops any line containing one of these markers so a
+# banner-only payload correctly resolves to "no text" (hide the line), NOT the
+# naive "take the last line" (which is the banner when text isn't ready).
+_STATION_TEXT_BANNERS = (
+    "Running with DAB firmware",
+    "SPI bus enabled",
+    "radio_cli",
+    "Starting",
+    "GNU",
+    "GPL",
+    "warranty",
+    "free software",
+    "Copyright",
+)
+
+
+def _extract_digrad(text: str) -> dict[str, Any]:
+    """Parse a `radio_cli -d -j` capture into its `DigradStatus` object.
+
+    The output is one JSON object prefixed by banner "message" lines, so slice
+    from the first `{` before `json.loads` (duplicate keys resolve last-wins,
+    which is what the board intends).
+    """
+    obj = json.loads(text[text.index("{") :])
+    return cast(dict[str, Any], obj["DigradStatus"])
+
+
+def _parse_station_text(raw: bytes) -> str | None:
+    """Decode a `radio_cli -D` capture defensively into a label, or None.
+
+    The board emits CP1252 bytes (0x97 crashes strict UTF-8 — a hard soak
+    constraint), so decode as CP1252 with replacement. Blank and banner/preamble
+    lines are dropped; the last surviving line is the label, or None when nothing
+    survives (→ the UI hides the now-playing line).
+    """
+    text = raw.decode("cp1252", errors="replace")
+    kept = [
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and not any(marker in line for marker in _STATION_TEXT_BANNERS)
+    ]
+    return kept[-1] if kept else None
+
 
 class RadioCli:
     """Async wrapper around the uGreen `radio_cli` board CLI."""
@@ -58,7 +108,21 @@ class RadioCli:
         await self._run("-b", "D", "-u", cwd=self._scan_dir)
         return cast(dict[str, Any], json.loads((self._scan_dir / _SCAN_FILENAME).read_text()))
 
+    async def digrad_status(self) -> dict[str, Any]:
+        """Read the live DigradStatus of the currently-tuned ensemble (`-d -j`)."""
+        return _extract_digrad(await self._run("-d", "-j"))
+
+    async def station_text(self) -> str | None:
+        """Read the live now-playing text (`-D`), decoded defensively; None if empty."""
+        raw = await self._run_bytes("-D", "-z", str(_STATION_TEXT_WAIT))
+        return _parse_station_text(raw)
+
     async def _run(self, *args: str, cwd: Path | None = None) -> str:
+        """Run the board CLI and return decoded stdout (raises on non-zero exit)."""
+        return (await self._run_bytes(*args, cwd=cwd)).decode()
+
+    async def _run_bytes(self, *args: str, cwd: Path | None = None) -> bytes:
+        """Run the board CLI and return raw stdout bytes (for CP1252 decode sites)."""
         proc = await asyncio.create_subprocess_exec(
             self._path,
             *args,
@@ -74,4 +138,4 @@ class RadioCli:
                 f"radio_cli {' '.join(args)} exited {proc.returncode}: "
                 f"{stderr.decode(errors='replace').strip()}"
             )
-        return stdout.decode()
+        return stdout

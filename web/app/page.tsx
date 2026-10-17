@@ -9,6 +9,8 @@ import { StationStepper } from '@/components/StationStepper';
 import { VolumeSlider } from '@/components/VolumeSlider';
 import { RescanButton } from '@/components/RescanButton';
 import { ScanningOverlay } from '@/components/ScanningOverlay';
+import { StationList } from '@/components/StationList';
+import { SignalGauge } from '@/components/SignalGauge';
 
 // The single-screen sunflower control panel. The SSE stream is the one
 // source of truth for the live state; the station *list* is fetched once and
@@ -79,6 +81,14 @@ export default function Home() {
         disabled={scanning}
       />
 
+      {state?.stationText ? (
+        <p className="now-playing" data-testid="now-playing">
+          ♪ {state.stationText}
+        </p>
+      ) : null}
+
+      <SignalGauge signal={state?.signal ?? null} />
+
       <StationStepper
         stations={stations}
         selectedId={selectedId}
@@ -87,6 +97,13 @@ export default function Home() {
       />
 
       <VolumeSlider volume={volume} onCommit={handleVolume} disabled={scanning} />
+
+      <StationList
+        stations={stations}
+        selectedId={selectedId}
+        onSelect={handleSelect}
+        disabled={scanning}
+      />
 
       {state?.advisory ? (
         <p className="advisory" data-testid="advisory">

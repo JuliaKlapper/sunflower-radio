@@ -3,8 +3,9 @@
 A faithful port of the legacy `read_stations` parse (`legacy/simple-dab-radio.py`):
 walk every *valid* ensemble, keep its audio services (skip data services), and
 carry the board's tuning triple (`srvid`, `compid`, `tune_idx`). The `id` is
-purely positional — it is the station's index in this list and is the only field
-that reaches the wire; `srvid/compid/tune_idx` stay server-side.
+purely positional — it is the station's index in this list. `id`, `name`, and
+the scan-time `fic`/`rssi`/`valid` quality reach the wire as `quality`;
+`srvid/compid/tune_idx` stay server-side.
 """
 
 from dataclasses import dataclass
@@ -20,6 +21,11 @@ class Station:
     srvid: int
     compid: int
     tune_idx: int
+    # Scan-time signal quality, carried from the ensemble's DigradStatus.
+    # Defaulted + trailing so existing `Station(...)` literals still construct.
+    fic: int = 0
+    rssi: int = 0
+    valid: bool = True
 
 
 def parse_stations(dabinfo: dict[str, Any]) -> list[Station]:
@@ -27,7 +33,8 @@ def parse_stations(dabinfo: dict[str, Any]) -> list[Station]:
     stations: list[Station] = []
     for ensemble in dabinfo.get("ensembleList", []):
         digrad = ensemble["DigradStatus"]
-        if not digrad["valid"]:
+        valid = bool(digrad["valid"])
+        if not valid:
             continue
         tune_idx = digrad["tune_index"]
         for service in ensemble["DigitalServiceList"]["ServiceList"]:
@@ -40,6 +47,9 @@ def parse_stations(dabinfo: dict[str, Any]) -> list[Station]:
                     srvid=service["ServId"],
                     compid=service["ComponentList"][0]["comp_ID"],
                     tune_idx=tune_idx,
+                    fic=digrad["FIC_quality"] if valid else 0,
+                    rssi=digrad["rssi"],
+                    valid=valid,
                 )
             )
     return stations

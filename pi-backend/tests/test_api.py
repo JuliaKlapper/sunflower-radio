@@ -57,14 +57,16 @@ def test_get_state_returns_the_wire_shape(client: TestClient) -> None:
         "volume": 25,
         "station": {"id": 0, "name": "BR Klassik"},
         "advisory": None,
+        "signal": None,
+        "stationText": None,
     }
 
 
-def test_get_stations_returns_id_name_pairs(client: TestClient) -> None:
+def test_get_stations_includes_quality(client: TestClient) -> None:
     body = client.get("/api/stations").json()
     assert body == [
-        {"id": 0, "name": "BR Klassik"},
-        {"id": 1, "name": "Bayern 3"},
+        {"id": 0, "name": "BR Klassik", "quality": {"fic": 0, "rssi": 0, "valid": True}},
+        {"id": 1, "name": "Bayern 3", "quality": {"fic": 0, "rssi": 0, "valid": True}},
     ]
 
 
@@ -75,6 +77,8 @@ def test_post_volume_echoes_full_state(client: TestClient) -> None:
         "volume": 50,
         "station": {"id": 0, "name": "BR Klassik"},
         "advisory": None,
+        "signal": None,
+        "stationText": None,
     }
 
 
@@ -169,4 +173,6 @@ async def test_events_stream_opens_with_the_current_state() -> None:
         "volume": 25,
         "station": {"id": 0, "name": "BR Klassik"},
         "advisory": None,
+        "signal": None,
+        "stationText": None,
     }

@@ -10,6 +10,10 @@ Behaviour:
 - On a scan (`-u` present), write the sibling `ensemble_scan.json` to
   `ensemblescan__.json` in the current working directory — exactly what the real
   `radio_cli -b D -u` does (it writes a file, NOT stdout).
+- On a live signal read (`-d` present), print the sibling `digrad_status.txt`
+  (banner lines + a JSON object) to stdout, mirroring `radio_cli -d -j`.
+- On a station-text read (`-D` present), print the sibling `station_text.txt`
+  bytes (banner preamble + a CP1252 label line) to stdout, mirroring `radio_cli -D`.
 - Exit 0, unless `$FAKE_RADIO_CLI_RC` is set, in which case exit with that code
   (lets the test drive the wrapper's error path).
 
@@ -29,8 +33,16 @@ if log_path:
     with open(log_path, "a") as log:
         log.write(shlex.join(argv) + "\n")
 
+fixtures = Path(__file__).resolve().parent
+
 if "-u" in argv:
-    scan = Path(__file__).resolve().parent / "ensemble_scan.json"
-    (Path.cwd() / "ensemblescan__.json").write_text(scan.read_text())
+    (Path.cwd() / "ensemblescan__.json").write_text((fixtures / "ensemble_scan.json").read_text())
+
+if "-d" in argv:
+    sys.stdout.write((fixtures / "digrad_status.txt").read_text())
+
+if "-D" in argv:
+    sys.stdout.flush()
+    sys.stdout.buffer.write((fixtures / "station_text.txt").read_bytes())
 
 sys.exit(int(os.environ.get("FAKE_RADIO_CLI_RC", "0")))

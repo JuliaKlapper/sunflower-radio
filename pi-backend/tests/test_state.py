@@ -8,6 +8,7 @@ including the empty-list / station-gone edge cases that must never crash.
 
 import pytest
 
+from sunflower_radio.dispatch import Dispatcher
 from sunflower_radio.state import RadioState, Selection
 from sunflower_radio.stations import Station
 
@@ -81,6 +82,8 @@ def test_snapshot_shape_with_a_selection() -> None:
         "volume": 50,
         "station": {"id": 1, "name": "Bayern 3"},
         "advisory": None,
+        "signal": None,
+        "stationText": None,
     }
 
 
@@ -90,6 +93,20 @@ def test_snapshot_station_is_null_when_no_stations() -> None:
     snap = state.snapshot()
     assert snap["station"] is None
     assert snap["advisory"] is not None  # "no stations — rescan"
+
+
+def test_snapshot_includes_signal_and_text() -> None:
+    state = RadioState(stations=make_stations())
+    # A fresh snapshot carries the additive live fields as null.
+    fresh = state.snapshot()
+    assert fresh["signal"] is None
+    assert fresh["stationText"] is None
+    # Set values surface on the snapshot; FIC is forced to 0 when valid is 0.
+    state.signal = Dispatcher._signal_from_digrad({"valid": 0, "FIC_quality": 42, "rssi": 51})
+    state.station_text = "The Weeknd – Blinding Lights"
+    snap = state.snapshot()
+    assert snap["signal"] == {"fic": 0, "rssi": 51, "valid": False}
+    assert snap["stationText"] == "The Weeknd – Blinding Lights"
 
 
 # --- reconciliation -------------------------------------------------------

@@ -8,14 +8,17 @@ VOLUME mode emits `-l`; the button toggles to TUNER mode; a turn there emits the
 `-c/-e/-f/-p` tune for the wrapped-around station.
 """
 
+import asyncio
 import json
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from sunflower_radio.dispatch import Dispatcher
+from sunflower_radio.broadcaster import Broadcaster
+from sunflower_radio.dispatch import DEGRADE_DEBOUNCE_SECONDS, Dispatcher
 from sunflower_radio.events import ButtonEvent, Event, FakeEventSource, RotaryEvent
 from sunflower_radio.radio_cli import RadioCli
 from sunflower_radio.state import RadioState
@@ -23,6 +26,47 @@ from sunflower_radio.stations import Station, parse_stations
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FAKE = FIXTURES / "fake_radio_cli"
+
+
+def _digrad(fic: int, *, valid: int = 1, rssi: int = 50) -> dict[str, Any]:
+    """A minimal raw DigradStatus for scripting the stub board."""
+    return {"valid": valid, "FIC_quality": fic, "rssi": rssi, "tune_index": 0}
+
+
+class StubCli(RadioCli):
+    """A board stub that records call names and returns scripted signal/text.
+
+    Subclasses RadioCli (never runs a subprocess) so it type-checks where a real
+    RadioCli is expected while letting a test sequence FIC values deterministically.
+    """
+
+    def __init__(
+        self,
+        digrad_sequence: Sequence[dict[str, Any]] | None = None,
+        text_sequence: Sequence[str | None] | None = None,
+    ) -> None:
+        super().__init__(path="/nonexistent")
+        self.calls: list[str] = []
+        self._digrad = list(digrad_sequence or [])
+        self._text = list(text_sequence or [])
+
+    async def tune(self, compid: int, srvid: int, tune_idx: int) -> None:
+        self.calls.append("tune")
+
+    async def set_volume(self, raw_0_63: int) -> None:
+        self.calls.append("volume")
+
+    async def scan(self) -> dict[str, Any]:
+        self.calls.append("scan")
+        return {"ensembleList": []}
+
+    async def digrad_status(self) -> dict[str, Any]:
+        self.calls.append("digrad")
+        return self._digrad.pop(0) if self._digrad else _digrad(100)
+
+    async def station_text(self) -> str | None:
+        self.calls.append("text")
+        return self._text.pop(0) if self._text else "Song"
 
 
 def fake_clock(times: Sequence[float]) -> Callable[[], float]:
@@ -85,7 +129,8 @@ async def test_button_toggles_into_tuner_mode_then_turn_tunes(
         RotaryEvent(direction=1),  # advance station 0 → 1 (Bayern 3) and tune
     ]
     calls = await run_dispatch(state, tmp_path / "log", monkeypatch, script)
-    assert calls == [["-c", "20", "-e", "200", "-f", "3", "-p"]]
+    # A tune now also reads the resulting signal (headless-safe FIC log).
+    assert calls == [["-c", "20", "-e", "200", "-f", "3", "-p"], ["-d", "-j"]]
     assert state.station_index == 1
 
 
@@ -116,6 +161,26 @@ async def test_long_press_triggers_scan(tmp_path: Path, monkeypatch: pytest.Monk
     assert [s.name for s in state.stations] == [s.name for s in expected]
 
 
+async def test_scan_logs_ensemble_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    state = make_state()
+    script: list[Event] = [ButtonEvent(pressed=True), ButtonEvent(pressed=False)]
+    with caplog.at_level("INFO", logger="sunflower_radio"):
+        await run_dispatch(
+            state, tmp_path / "log", monkeypatch, script, clock=fake_clock([0.0, 2.0])
+        )
+
+    dabinfo = json.loads((FIXTURES / "ensemble_scan.json").read_text())
+    ensembles = dabinfo["ensembleList"]
+    valids = [e for e in ensembles if e["DigradStatus"]["valid"]]
+    expected = (
+        f"scan: {len(ensembles)} ensembles, {len(valids)} valid, "
+        f"{len(parse_stations(dabinfo))} audio services"
+    )
+    assert expected in caplog.text
+
+
 async def test_short_press_toggles_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     state = make_state()
     script: list[Event] = [
@@ -127,7 +192,7 @@ async def test_short_press_toggles_mode(tmp_path: Path, monkeypatch: pytest.Monk
         state, tmp_path / "log", monkeypatch, script, clock=fake_clock([0.0, 0.3])
     )
     assert ["-b", "D", "-u"] not in calls  # no scan on a short press
-    assert calls == [["-c", "20", "-e", "200", "-f", "3", "-p"]]
+    assert calls == [["-c", "20", "-e", "200", "-f", "3", "-p"], ["-d", "-j"]]
     assert state.station_index == 1
 
 
@@ -161,5 +226,134 @@ async def test_release_without_press_toggles_mode(
     ]
     calls = await run_dispatch(state, tmp_path / "log", monkeypatch, script)
     assert ["-b", "D", "-u"] not in calls  # a stray release never scans
-    assert calls == [["-c", "20", "-e", "200", "-f", "3", "-p"]]
+    assert calls == [["-c", "20", "-e", "200", "-f", "3", "-p"], ["-d", "-j"]]
     assert state.station_index == 1
+
+
+# --- Phase 2: live signal poll, on-tune logging, degrade-WARN, serialization ---
+
+
+async def test_poll_gated_on_subscribers() -> None:
+    state = make_state()
+    cli = StubCli(digrad_sequence=[_digrad(80)])
+    broadcaster = Broadcaster()
+    dispatcher = Dispatcher(state=state, radio_cli=cli, broadcaster=broadcaster)
+
+    # No subscribers: the poll touches nothing (gate-per-tick).
+    await dispatcher.poll_once(text_due=False)
+    assert cli.calls == []
+    assert state.signal is None
+
+    # One subscriber: the poll reads the live signal, sets it, and broadcasts.
+    slot = broadcaster.subscribe()
+    await dispatcher.poll_once(text_due=False)
+    assert "digrad" in cli.calls
+    assert state.signal == {"fic": 80, "rssi": 50, "valid": True}
+    assert slot.has_pending  # a snapshot was fanned out
+
+
+async def test_poll_refreshes_text_on_beat() -> None:
+    state = make_state()
+    cli = StubCli(text_sequence=["Song A", "Song B"])
+    broadcaster = Broadcaster()
+    broadcaster.subscribe()
+    dispatcher = Dispatcher(state=state, radio_cli=cli, broadcaster=broadcaster)
+
+    # Off-beat: no station-text read.
+    await dispatcher.poll_once(text_due=False)
+    assert cli.calls.count("text") == 0
+
+    # On-beat: text is read once.
+    await dispatcher.poll_once(text_due=True)
+    assert cli.calls.count("text") == 1
+
+    # A tune marks text dirty → the NEXT poll refreshes it off-beat…
+    await dispatcher.set_station(1)
+    await dispatcher.poll_once(text_due=False)
+    assert cli.calls.count("text") == 2
+    # …then the dirty flag is cleared, so a further off-beat poll skips text.
+    await dispatcher.poll_once(text_due=False)
+    assert cli.calls.count("text") == 2
+
+
+async def test_tune_logs_signal_headless(caplog: pytest.LogCaptureFixture) -> None:
+    state = make_state()
+    cli = StubCli(digrad_sequence=[_digrad(63, rssi=50)])
+    # No broadcaster == headless (no web client): the tune must still log signal.
+    dispatcher = Dispatcher(state=state, radio_cli=cli)
+    with caplog.at_level("INFO", logger="sunflower_radio"):
+        await dispatcher.set_station(0)
+    assert "digrad" in cli.calls
+    assert "tune → #0 BR Klassik · FIC 63 rssi 50 valid=1" in caplog.text
+
+
+async def test_degrade_warn_debounced(caplog: pytest.LogCaptureFixture) -> None:
+    state = make_state()
+    # fic: healthy, brief dip, recover, then a sustained drop past the debounce.
+    cli = StubCli(digrad_sequence=[_digrad(f) for f in (63, 10, 63, 10, 10, 10)])
+    broadcaster = Broadcaster()
+    broadcaster.subscribe()
+    times = iter([0.0, 3.0, 6.0, 20.0, 35.0, 40.0])
+    dispatcher = Dispatcher(
+        state=state, radio_cli=cli, broadcaster=broadcaster, clock=lambda: next(times)
+    )
+
+    with caplog.at_level("WARNING", logger="sunflower_radio"):
+        # Brief dip (t=3→6, under DEGRADE_DEBOUNCE_SECONDS) then recover: no WARN.
+        for _ in range(3):
+            await dispatcher.poll_once(text_due=False)
+        assert "signal degraded" not in caplog.text
+
+        # Sustained drop crossing the debounce (t=20→35): exactly one WARN.
+        for _ in range(2):
+            await dispatcher.poll_once(text_due=False)
+        assert caplog.text.count("signal degraded") == 1
+        assert "signal degraded: BR Klassik FIC 63→10" in caplog.text
+
+        # Still low → no repeat WARN for the same episode.
+        await dispatcher.poll_once(text_due=False)
+        assert caplog.text.count("signal degraded") == 1
+
+    assert DEGRADE_DEBOUNCE_SECONDS == 10.0  # the debounce the timings above assume
+
+
+class _SerializingStubCli(RadioCli):
+    """A stub whose board ops yield mid-call so a lock breach shows as overlap."""
+
+    def __init__(self) -> None:
+        super().__init__(path="/nonexistent")
+        self.active = 0
+        self.max_concurrent = 0
+
+    async def _op(self) -> None:
+        self.active += 1
+        self.max_concurrent = max(self.max_concurrent, self.active)
+        await asyncio.sleep(0)  # yield: an unserialized caller could interleave here
+        self.active -= 1
+
+    async def tune(self, compid: int, srvid: int, tune_idx: int) -> None:
+        await self._op()
+
+    async def digrad_status(self) -> dict[str, Any]:
+        await self._op()
+        return _digrad(50)
+
+    async def station_text(self) -> str | None:
+        await self._op()
+        return "Song"
+
+
+async def test_board_calls_serialized() -> None:
+    state = make_state()
+    cli = _SerializingStubCli()
+    broadcaster = Broadcaster()
+    broadcaster.subscribe()
+    dispatcher = Dispatcher(state=state, radio_cli=cli, broadcaster=broadcaster)
+
+    # A poll (digrad + text) racing a tune (tune + digrad): the board lock must
+    # keep at most one board op in flight at any instant.
+    await asyncio.gather(
+        dispatcher.poll_once(text_due=True),
+        dispatcher.set_station(1),
+    )
+    assert cli.max_concurrent == 1

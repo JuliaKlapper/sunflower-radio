@@ -13,6 +13,7 @@ convergence). The broadcaster is optional so the Phase-4/5 unit tests that asser
 only on the board argv keep working without an SSE layer.
 """
 
+import asyncio
 import enum
 import logging
 import time
@@ -23,7 +24,7 @@ from sunflower_radio.broadcaster import Broadcaster, Snapshot
 from sunflower_radio.events import ButtonEvent, Event, EventSource, RotaryEvent
 from sunflower_radio.radio_cli import RadioCli
 from sunflower_radio.state import RadioState, Selection
-from sunflower_radio.stations import parse_stations
+from sunflower_radio.stations import Station, parse_stations
 
 logger = logging.getLogger("sunflower_radio")
 
@@ -31,6 +32,17 @@ logger = logging.getLogger("sunflower_radio")
 # press keeps its legacy meaning (toggle VOLUME ↔ TUNER). The button emits one
 # key-down and one key-up with no autorepeat, so "held" is just the interval.
 LONG_PRESS_SECONDS = 2.0
+
+# The live signal poll cadence (subscriber-gated) and the slower now-playing-text
+# beat: text is read only every Nth tick (plus promptly on tune), decoupled so
+# its flaky ~4 s `-D` read never delays the 4 s signal cadence.
+POLL_INTERVAL_SECONDS = 4.0
+TEXT_EVERY_TICKS = 3
+
+# Debounced degrade-WARN: a live FIC below this threshold, sustained
+# for longer than the debounce, logs exactly one WARN — a brief dip stays quiet.
+DEGRADE_FIC_THRESHOLD = 30
+DEGRADE_DEBOUNCE_SECONDS = 10.0
 
 
 class StationNotFound(Exception):
@@ -67,6 +79,20 @@ class Dispatcher:
         self._scanning = False
         self._clock = clock
         self._pressed_at: float | None = None
+        # Serializes EVERY board call (tune/volume/scan/poll reads) so the ~4 s
+        # signal poll can never interleave with a tune or a 30 s scan.
+        self._board_lock = asyncio.Lock()
+        # Set on every tune so the next poll tick refreshes now-playing text
+        # promptly (off its slower beat), decoupled from the flaky `-D` read.
+        self._text_dirty = False
+        # Debounced degrade-WARN state: when the live FIC first
+        # dropped below the threshold, the FIC it dropped from, and whether this
+        # episode has already been warned about.
+        self._degraded_since: float | None = None
+        self._degrade_from_fic = 0
+        self._degrade_warned = False
+        # The last live FIC observed by the poll, so a drop reports old→new.
+        self._last_fic: int | None = None
 
     # ----------------------------------------------------------------- rotary
     async def run(self, source: EventSource) -> None:
@@ -99,13 +125,13 @@ class Dispatcher:
             if self._mode is Mode.VOLUME:
                 self._state.step_volume(event.direction)
                 logger.info("volume → %d%% (raw %d)", self._state.volume, self._state.raw_volume)
-                await self._cli.set_volume(self._state.raw_volume)
+                async with self._board_lock:
+                    await self._cli.set_volume(self._state.raw_volume)
             else:
                 self._state.step_station(event.direction)
                 station = self._state.current_station
                 if station is not None:
-                    logger.info("tune → #%d %s", station.id, station.name)
-                    await self._cli.tune(station.compid, station.srvid, station.tune_idx)
+                    await self._tune_and_report(station)
             await self._broadcast()
 
     # ------------------------------------------------------------ HTTP commands
@@ -113,7 +139,8 @@ class Dispatcher:
         """Set the absolute volume (0-100, clamped), drive the board, broadcast."""
         self._state.volume = max(0, min(100, volume))
         logger.info("volume → %d%% (raw %d)", self._state.volume, self._state.raw_volume)
-        await self._cli.set_volume(self._state.raw_volume)
+        async with self._board_lock:
+            await self._cli.set_volume(self._state.raw_volume)
         return await self._broadcast()
 
     async def set_station(self, station_id: int) -> Snapshot:
@@ -123,8 +150,7 @@ class Dispatcher:
         self._state.station_index = station_id
         station = self._state.current_station
         assert station is not None  # in-range index on a non-empty list
-        logger.info("tune → #%d %s", station.id, station.name)
-        await self._cli.tune(station.compid, station.srvid, station.tune_idx)
+        await self._tune_and_report(station)
         return await self._broadcast()
 
     async def scan(self) -> Snapshot:
@@ -137,24 +163,133 @@ class Dispatcher:
             raise RadioBusy("scan already in progress")
         self._scanning = True
         try:
+            logger.info("scan starting — full ensemble rescan (~30s, audio drops)")
             previous = self._state.current_station
             selection = (
                 None if previous is None else Selection(srvid=previous.srvid, label=previous.name)
             )
-            dabinfo = await self._cli.scan()
+            async with self._board_lock:
+                dabinfo = await self._cli.scan()
             self._state.stations = parse_stations(dabinfo)
+            self._log_scan_summary(dabinfo)
             self._state.reconcile(selection)
             if self._state.advisory is not None:
                 logger.warning("rescan advisory: %s", self._state.advisory)
             station = self._state.current_station
             if station is not None:
-                logger.info("tune → #%d %s", station.id, station.name)
-                await self._cli.tune(station.compid, station.srvid, station.tune_idx)
+                await self._tune_and_report(station)
             return await self._broadcast()
         finally:
             self._scanning = False
 
+    # ----------------------------------------------------------- signal / poll
+    async def _tune_and_report(self, station: Station) -> None:
+        """Tune, read the resulting signal, and log it — the shared tune path.
+
+        Runs regardless of subscribers (headless-safe): the tune and
+        its confirming `digrad_status()` read are atomic under the board lock so a
+        poll can never wedge between them. Sets `state.signal` immediately and
+        clears the now-playing text (stale for the new station); the `_text_dirty`
+        flag makes the next poll tick refresh the text off its slower beat —
+        the flaky `-D` read is kept off the hot tune path.
+        """
+        async with self._board_lock:
+            await self._cli.tune(station.compid, station.srvid, station.tune_idx)
+            digrad = await self._cli.digrad_status()
+        signal = self._signal_from_digrad(digrad)
+        self._state.signal = signal
+        self._state.station_text = None
+        self._text_dirty = True
+        # A fresh tune is a new degrade episode; seed the baseline FIC for old→new.
+        self._last_fic = signal["fic"]
+        self._degraded_since = None
+        self._degrade_warned = False
+        logger.info(
+            "tune → #%d %s · FIC %d rssi %d valid=%d",
+            station.id,
+            station.name,
+            signal["fic"],
+            signal["rssi"],
+            int(signal["valid"]),
+        )
+
+    @staticmethod
+    def _signal_from_digrad(digrad: dict[str, Any]) -> dict[str, Any]:
+        """Normalize a raw DigradStatus into the wire signal (FIC 0 when invalid)."""
+        valid = bool(digrad["valid"])
+        return {
+            "fic": digrad["FIC_quality"] if valid else 0,
+            "rssi": digrad["rssi"],
+            "valid": valid,
+        }
+
+    async def poll_once(self, text_due: bool) -> None:
+        """One live-signal poll tick: subscriber-gated, lock-serialized, no logging.
+
+        Skips entirely when no client is watching (gate-per-tick) or a
+        scan is rebooting the board. Otherwise reads the live signal (and, on the
+        text beat or right after a tune, the now-playing text) under the board
+        lock, runs the debounced degrade check, and broadcasts. Routine polls are
+        deliberately NOT logged (noise + SD-card wear).
+        """
+        if self._broadcaster is None or self._broadcaster.subscriber_count == 0:
+            return
+        if self._scanning:
+            return
+        station = self._state.current_station
+        async with self._board_lock:
+            signal = self._signal_from_digrad(await self._cli.digrad_status())
+            self._state.signal = signal
+            if text_due or self._text_dirty:
+                self._state.station_text = await self._cli.station_text()
+                self._text_dirty = False
+        if station is not None:
+            self._check_degrade(station.name, signal["fic"])
+        await self._broadcast()
+
+    async def poll_signal_loop(
+        self,
+        interval: float = POLL_INTERVAL_SECONDS,
+        text_every: int = TEXT_EVERY_TICKS,
+    ) -> None:
+        """Drive `poll_once` forever at `interval`; thin + time-driven (not unit-tested)."""
+        tick = 0
+        while True:
+            await self.poll_once(tick % text_every == 0)
+            tick += 1
+            await asyncio.sleep(interval)
+
+    def _check_degrade(self, name: str, fic: int) -> None:
+        """Log one WARN when the live FIC stays below threshold past the debounce."""
+        now = self._clock()
+        if fic < DEGRADE_FIC_THRESHOLD:
+            if self._degraded_since is None:
+                self._degraded_since = now
+                self._degrade_from_fic = fic if self._last_fic is None else self._last_fic
+            elif not self._degrade_warned and now - self._degraded_since > DEGRADE_DEBOUNCE_SECONDS:
+                logger.warning("signal degraded: %s FIC %d→%d", name, self._degrade_from_fic, fic)
+                self._degrade_warned = True
+        else:  # recovered → reset so a later drop can warn again
+            self._degraded_since = None
+            self._degrade_warned = False
+        self._last_fic = fic
+
     # ----------------------------------------------------------------- internal
+    def _log_scan_summary(self, dabinfo: dict[str, Any]) -> None:
+        """Log a one-line ensemble count plus per-valid-ensemble FIC."""
+        ensembles = dabinfo.get("ensembleList", [])
+        valids = [e for e in ensembles if e["DigradStatus"]["valid"]]
+        logger.info(
+            "scan: %d ensembles, %d valid, %d audio services",
+            len(ensembles),
+            len(valids),
+            len(self._state.stations),
+        )
+        logger.info(
+            "scan valid ensembles: %s",
+            ", ".join(f"FIC {e['DigradStatus']['FIC_quality']}" for e in valids),
+        )
+
     async def _broadcast(self) -> dict[str, Any]:
         """Snapshot the state and fan it out to all SSE clients; return the snapshot."""
         snapshot = self._state.snapshot()

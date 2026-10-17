@@ -8,7 +8,7 @@ app via `TestClient` against the fake `radio_cli` with no board and no lifespan.
 Endpoint map — all unversioned under `/api`:
 
     GET  /api/state     current {volume, station, advisory} snapshot
-    GET  /api/stations  the station list as [{id, name}, ...] (cheap, no scan)
+    GET  /api/stations  the station list, each row {id, name, quality} (cheap, no scan)
     POST /api/volume    {volume:0-100} → echoes the full state
     POST /api/station   {id}           → echoes the full state
     POST /api/scan      full ensemble rescan → reconcile → echoes the full state
@@ -94,7 +94,14 @@ def create_app(
 
     @app.get("/api/stations")
     async def get_stations() -> list[dict[str, Any]]:
-        return [{"id": s.id, "name": s.name} for s in state.stations]
+        return [
+            {
+                "id": s.id,
+                "name": s.name,
+                "quality": {"fic": s.fic, "rssi": s.rssi, "valid": s.valid},
+            }
+            for s in state.stations
+        ]
 
     @app.post("/api/volume")
     async def post_volume(command: VolumeCommand) -> dict[str, Any]:

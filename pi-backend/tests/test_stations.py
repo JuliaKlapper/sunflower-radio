@@ -45,7 +45,12 @@ def test_parse_skips_invalid_ensembles_and_data_services() -> None:
                 },
             },
             {
-                "DigradStatus": {"valid": True, "tune_index": 4},
+                "DigradStatus": {
+                    "valid": True,
+                    "tune_index": 4,
+                    "FIC_quality": 63,
+                    "rssi": 50,
+                },
                 "DigitalServiceList": {
                     "ServiceList": [
                         {
@@ -68,7 +73,35 @@ def test_parse_skips_invalid_ensembles_and_data_services() -> None:
 
     stations = parse_stations(dabinfo)
 
-    assert stations == [Station(id=0, name="Real Audio Station", srvid=3, compid=30, tune_idx=4)]
+    assert stations == [
+        Station(
+            id=0,
+            name="Real Audio Station",
+            srvid=3,
+            compid=30,
+            tune_idx=4,
+            fic=63,
+            rssi=50,
+            valid=True,
+        )
+    ]
+
+
+def test_parse_stations_carries_quality() -> None:
+    dabinfo = json.loads((FIXTURES / "ensemble_scan.json").read_text())
+    stations = parse_stations(dabinfo)
+
+    valid_ensembles = {
+        e["DigradStatus"]["tune_index"]: e["DigradStatus"]
+        for e in dabinfo["ensembleList"]
+        if e["DigradStatus"]["valid"]
+    }
+    assert stations, "the real capture has audio services"
+    for s in stations:
+        digrad = valid_ensembles[s.tune_idx]
+        assert s.fic == digrad["FIC_quality"]
+        assert s.rssi == digrad["rssi"]
+        assert s.valid is True
 
 
 def test_parse_tolerates_an_empty_ensemble_list() -> None:

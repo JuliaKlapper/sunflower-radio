@@ -81,6 +81,18 @@ async def test_scan_passes_full_ensemble_flags_and_returns_file_json(
     assert result == expected
 
 
+async def test_digrad_and_text_argv(harness: Harness) -> None:
+    # The live-read seams: exact flags, and the parsed/decoded results from the
+    # committed digrad_status.txt / station_text.txt fixtures.
+    status = await harness.cli.digrad_status()
+    text = await harness.cli.station_text()
+    assert harness.calls() == [["-d", "-j"], ["-D", "-z", "5"]]
+    assert status["FIC_quality"] == 63
+    assert status["valid"] == 1
+    # CP1252 0x97 decodes to an em dash; banner/preamble lines are filtered out.
+    assert text == "The Weeknd — Blinding Lights"
+
+
 async def test_nonzero_exit_is_surfaced(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FAKE_RADIO_CLI_RC", "7")
     with pytest.raises(RuntimeError):

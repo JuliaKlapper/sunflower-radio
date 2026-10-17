@@ -21,15 +21,27 @@ vi.mock('@/lib/useStateStream', () => ({ useStateStream: () => streamRef.current
 import Home from '@/app/page';
 
 const STATIONS = [
-  { id: 0, name: 'Alpha' },
-  { id: 1, name: 'Bravo' },
+  { id: 0, name: 'Alpha', quality: { fic: 100, rssi: 55, valid: true } },
+  { id: 1, name: 'Bravo', quality: { fic: 63, rssi: 50, valid: true } },
 ];
 
 beforeEach(() => {
   vi.clearAllMocks();
   api.getStations.mockResolvedValue(STATIONS);
-  api.scan.mockResolvedValue({ volume: 30, station: STATIONS[0], advisory: null });
-  api.setStation.mockResolvedValue({ volume: 30, station: STATIONS[1], advisory: null });
+  api.scan.mockResolvedValue({
+    volume: 30,
+    station: STATIONS[0],
+    advisory: null,
+    signal: null,
+    stationText: null,
+  });
+  api.setStation.mockResolvedValue({
+    volume: 30,
+    station: STATIONS[1],
+    advisory: null,
+    signal: null,
+    stationText: null,
+  });
   streamRef.current = { state: null, connected: false };
 });
 
@@ -42,7 +54,13 @@ describe('Home', () => {
 
   it('renders the live station and volume from the stream', async () => {
     streamRef.current = {
-      state: { volume: 62, station: { id: 1, name: 'Bravo' }, advisory: null },
+      state: {
+        volume: 62,
+        station: { id: 1, name: 'Bravo' },
+        advisory: null,
+        signal: null,
+        stationText: null,
+      },
       connected: true,
     };
     render(<Home />);
@@ -51,9 +69,64 @@ describe('Home', () => {
     expect(screen.getByTestId('volume-value')).toHaveTextContent('62%');
   });
 
+  it('renders the station list alongside the circle/stepper', async () => {
+    streamRef.current = {
+      state: {
+        volume: 30,
+        station: { id: 0, name: 'Alpha' },
+        advisory: null,
+        signal: null,
+        stationText: null,
+      },
+      connected: true,
+    };
+    render(<Home />);
+    expect(await screen.findByTestId('station-list')).toBeInTheDocument();
+    expect(screen.getByTestId('station-row-0')).toHaveTextContent('Alpha');
+    expect(screen.getByTestId('station-row-1')).toHaveTextContent('Bravo');
+  });
+
+  it('renders the live signal gauge and now-playing line from the stream', async () => {
+    streamRef.current = {
+      state: {
+        volume: 30,
+        station: { id: 0, name: 'Alpha' },
+        advisory: null,
+        signal: { fic: 63, rssi: 50, valid: true },
+        stationText: 'The Weeknd – Blinding Lights',
+      },
+      connected: true,
+    };
+    render(<Home />);
+    expect(await screen.findByTestId('signal-gauge')).toHaveTextContent('FIC 63');
+    expect(screen.getByTestId('now-playing')).toHaveTextContent('Blinding Lights');
+  });
+
+  it('hides the now-playing line when stationText is empty', async () => {
+    streamRef.current = {
+      state: {
+        volume: 30,
+        station: { id: 0, name: 'Alpha' },
+        advisory: null,
+        signal: null,
+        stationText: null,
+      },
+      connected: true,
+    };
+    render(<Home />);
+    await screen.findByTestId('signal-gauge');
+    expect(screen.queryByTestId('now-playing')).toBeNull();
+  });
+
   it('tapping a dot dispatches an immediate tune', async () => {
     streamRef.current = {
-      state: { volume: 30, station: { id: 0, name: 'Alpha' }, advisory: null },
+      state: {
+        volume: 30,
+        station: { id: 0, name: 'Alpha' },
+        advisory: null,
+        signal: null,
+        stationText: null,
+      },
       connected: true,
     };
     render(<Home />);

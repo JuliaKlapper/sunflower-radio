@@ -134,10 +134,12 @@ async def main() -> None:
     # systemd ExecStop=radio_cli -k is a backstop if that path is ever skipped.
     logger.info("ready — rotary + HTTP/SSE on port %d", config.port)
     rotary = asyncio.create_task(dispatcher.run(EvdevEventSource()))
+    poll = asyncio.create_task(dispatcher.poll_signal_loop())
     try:
         await server.serve()
     finally:
         rotary.cancel()
+        poll.cancel()
         await _shutdown(state, cli, DEFAULT_SETTINGS_PATH)
 
 

@@ -215,6 +215,136 @@ button:disabled {
   color: var(--muted);
 }
 
+/* ---------------------------------------------------------- station list */
+
+.station-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 16rem;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.5rem;
+  background: var(--bg-raised);
+}
+
+.station-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  font-size: 0.95rem;
+}
+
+.station-row:not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent-soft) 15%, transparent);
+}
+
+.station-row-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 20%, transparent);
+}
+
+.station-row-weak {
+  color: var(--muted);
+}
+
+.station-row-id {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+}
+
+.station-row-name {
+  flex: 1;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.station-row-weak .station-row-name {
+  font-weight: 500;
+}
+
+.station-row-quality {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.signal-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 0.1rem;
+  height: 0.8rem;
+}
+
+.signal-bar {
+  width: 0.2rem;
+  height: 40%;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.signal-bar:nth-child(1) {
+  height: 30%;
+}
+.signal-bar:nth-child(2) {
+  height: 50%;
+}
+.signal-bar:nth-child(3) {
+  height: 65%;
+}
+.signal-bar:nth-child(4) {
+  height: 80%;
+}
+.signal-bar:nth-child(5) {
+  height: 100%;
+}
+
+.signal-bar-filled {
+  background: var(--accent);
+}
+
+/* ------------------------------------------------- live gauge / now-playing */
+
+.now-playing {
+  margin: 0;
+  text-align: center;
+  font-size: 0.95rem;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.signal-gauge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.signal-gauge-fic {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.signal-gauge-muted {
+  color: var(--muted);
+  font-style: italic;
+}
+
 /* ------------------------------------------------------- advisory / error */
 
 .advisory {

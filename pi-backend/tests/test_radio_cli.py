@@ -35,3 +35,13 @@ def test_parse_station_text_returns_none_for_a_banner_only_payload() -> None:
     # (hide the line), NOT the naive "take the last line" (which is the banner).
     raw = b"Running with DAB firmware 3.2.1\nSPI bus enabled\n"
     assert _parse_station_text(raw) is None
+
+
+def test_parse_station_text_drops_the_vendor_licence_notice() -> None:
+    # The real board also prints a one-line vendor licence notice; with no
+    # now-playing text ready it was the last surviving line and showed as the label.
+    raw = (
+        b"Running with DAB firmware 3.2.1\n"
+        b"Please note: this software is vendor property and comes with restricted rights.\n"
+    )
+    assert _parse_station_text(raw) is None

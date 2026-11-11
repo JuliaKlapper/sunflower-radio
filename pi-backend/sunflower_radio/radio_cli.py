@@ -40,6 +40,8 @@ _STATION_TEXT_BANNERS = (
     "warranty",
     "free software",
     "Copyright",
+    "Please note",
+    "restricted rights",
 )
 
 

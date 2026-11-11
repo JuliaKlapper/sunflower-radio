@@ -8,6 +8,8 @@
 # (override with SUNFLOWER_PI_SSH).
 set -euo pipefail
 
+# Personal Pi targets live in the gitignored tools/pi.env (see pi.env.example).
+if [ -f "$(dirname "$0")/pi.env" ]; then . "$(dirname "$0")/pi.env"; fi
 PI_SSH="${SUNFLOWER_PI_SSH:-pi@raspberrypi.local}"
 APP_DIR="/opt/sunflower-radio"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"

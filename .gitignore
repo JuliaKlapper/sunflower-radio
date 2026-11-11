@@ -17,3 +17,6 @@ web/playwright/.cache/
 
 # --- OS ---
 .DS_Store
+
+# --- Personal Pi / WiFi targets (see tools/pi.env.example) ---
+tools/pi.env

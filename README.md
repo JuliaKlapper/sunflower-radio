@@ -68,8 +68,18 @@ file on startup and reloads it on demand via the Rescan button in the UI.
 - Add the rotary-encoder overlay to `/boot/firmware/config.txt`
 - Enable and start `sunflower-radio.service` (replaces the legacy `dabboard.service`)
 
-A reboot is not required; the service starts immediately. To rebuild and
-redeploy after code changes:
+A reboot is not required; the service starts immediately.
+
+The helper scripts (`tools/deploy`, `restart`, `logs`, `smoke`) reach the Pi
+via `pi@raspberrypi.local` by default. To use your own SSH target, copy the
+template and fill it in (the file is gitignored):
+
+    cp tools/pi.env.example tools/pi.env
+
+`tools/network-setup` reads the WiFi connection names from the same file, so
+create it on the Pi too before running it there.
+
+To rebuild and redeploy after code changes:
 
     npm --prefix web run build   # rebuild the static UI
     tools/deploy                 # rsync to the Pi

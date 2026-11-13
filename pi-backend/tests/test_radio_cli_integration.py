@@ -89,8 +89,8 @@ async def test_digrad_and_text_argv(harness: Harness) -> None:
     assert harness.calls() == [["-d", "-j"], ["-D", "-z", "5"]]
     assert status["FIC_quality"] == 63
     assert status["valid"] == 1
-    # CP1252 0x97 decodes to an em dash; banner/preamble lines are filtered out.
-    assert text == "The Weeknd — Blinding Lights"
+    # The escaped EBU Latin bytes decode to umlauts; banner lines are filtered out.
+    assert text == "Fachkräfte: Interview Martin Schütz"
 
 
 async def test_nonzero_exit_is_surfaced(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:

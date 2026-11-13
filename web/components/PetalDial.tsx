@@ -39,19 +39,24 @@ export function PetalDial({ stations, selectedId, onSelect, disabled = false }: 
   const step = count > 0 ? 360 / count : 0;
 
   // Keep the rotation continuous: move by the shortest signed delta so the ring
-  // never spins almost a full turn. Reset on a count change or missing selection.
+  // never spins almost a full turn. On a count change or missing selection, jump
+  // to the turn of the target nearest the previous angle (no multi-turn spin).
   const prev = useRef<{ count: number; rotation: number } | null>(null);
   const target = selectedIndex < 0 ? 0 : -selectedIndex * step;
   let rotation = target;
   if (prev.current && selectedIndex >= 0 && prev.current.count === count) {
     const delta = ((((target - prev.current.rotation) % 360) + 540) % 360) - 180;
     rotation = prev.current.rotation + delta;
+  } else if (prev.current) {
+    rotation = target + 360 * Math.round((prev.current.rotation - target) / 360);
   }
   prev.current = { count, rotation };
 
   const [activeId, setActiveId] = useState<number | null>(null);
   const activeIndex = stations.findIndex((s) => s.id === activeId);
-  const active = activeIndex >= 0 ? stations[activeIndex] : null;
+  // Drop a hover that is stale: the dial is disabled or the station is gone.
+  if (activeId !== null && (disabled || activeIndex < 0)) setActiveId(null);
+  const active = !disabled && activeIndex >= 0 ? stations[activeIndex] : null;
 
   let tooltipStyle: CSSProperties | undefined;
   if (active) {

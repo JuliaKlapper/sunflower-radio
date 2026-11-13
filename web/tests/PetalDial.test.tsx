@@ -94,4 +94,45 @@ describe('PetalDial', () => {
     expect(container.innerHTML).not.toContain('NaN');
     expect(screen.getByTestId('sunflower-center')).toHaveTextContent('Solo');
   });
+
+  it('a station-count change after several laps does not spin multiple turns', () => {
+    const ringAngle = () =>
+      Number(/rotate\((-?[\d.]+)deg\)/.exec(screen.getByTestId('dial-ring').style.transform)![1]);
+    const { rerender } = render(
+      <PetalDial stations={STATIONS} selectedId={0} onSelect={vi.fn()} />,
+    );
+    for (let i = 1; i <= 9; i++) {
+      rerender(<PetalDial stations={STATIONS} selectedId={i % 3} onSelect={vi.fn()} />);
+    }
+    const before = ringAngle();
+    expect(before).toBe(-1080);
+    const five = [0, 1, 2, 3, 4].map((id) => ({ id, name: `S${id}` }));
+    rerender(<PetalDial stations={five} selectedId={0} onSelect={vi.fn()} />);
+    expect(Math.abs(ringAngle() - before)).toBeLessThanOrEqual(180);
+    rerender(<PetalDial stations={STATIONS} selectedId={99} onSelect={vi.fn()} />);
+    expect(Math.abs(ringAngle() - before)).toBeLessThanOrEqual(180);
+  });
+
+  it('hides the tooltip while disabled', () => {
+    const { rerender } = render(
+      <PetalDial stations={STATIONS} selectedId={0} onSelect={vi.fn()} />,
+    );
+    fireEvent.pointerEnter(screen.getByTestId('dot-2'));
+    expect(screen.getByTestId('petal-tooltip')).toBeInTheDocument();
+    rerender(<PetalDial stations={STATIONS} selectedId={0} onSelect={vi.fn()} disabled />);
+    expect(screen.queryByTestId('petal-tooltip')).toBeNull();
+    rerender(<PetalDial stations={STATIONS} selectedId={0} onSelect={vi.fn()} />);
+    expect(screen.queryByTestId('petal-tooltip')).toBeNull();
+  });
+
+  it('clears the tooltip when the hovered station disappears', () => {
+    const { rerender } = render(
+      <PetalDial stations={STATIONS} selectedId={0} onSelect={vi.fn()} />,
+    );
+    fireEvent.pointerEnter(screen.getByTestId('dot-2'));
+    rerender(<PetalDial stations={STATIONS.slice(0, 2)} selectedId={0} onSelect={vi.fn()} />);
+    expect(screen.queryByTestId('petal-tooltip')).toBeNull();
+    rerender(<PetalDial stations={STATIONS} selectedId={0} onSelect={vi.fn()} />);
+    expect(screen.queryByTestId('petal-tooltip')).toBeNull();
+  });
 });

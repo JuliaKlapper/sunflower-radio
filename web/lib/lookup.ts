@@ -59,11 +59,13 @@ async function getJson(fetchFn: typeof fetch, url: string, signal: AbortSignal):
   return res.json();
 }
 
+// `failed` marks an HTTP/network error (as opposed to "no article"), so the
+// track is kept in memory only and a later visit can try the bio again.
 async function findBio(
   fetchFn: typeof fetch,
   artist: string,
   signal: AbortSignal,
-): Promise<TrackInfo['bio']> {
+): Promise<{ bio: TrackInfo['bio']; failed: boolean }> {
   try {
     const search = (await getJson(
       fetchFn,
@@ -72,19 +74,21 @@ async function findBio(
     )) as { query?: { search?: { title: string }[] } };
     const wanted = normalize(artist);
     const hit = (search.query?.search ?? []).find(
-      (r) => !/discography/i.test(r.title) && normalize(r.title).startsWith(wanted),
+      (r) => !/discography/i.test(r.title) && normalize(r.title) === wanted,
     );
-    if (!hit) return null;
+    if (!hit) return { bio: null, failed: false };
     const summary = (await getJson(
       fetchFn,
       `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hit.title)}`,
       signal,
     )) as { type?: string; extract?: string; content_urls?: { desktop?: { page?: string } } };
     const url = summary.content_urls?.desktop?.page;
-    if (summary.type !== 'standard' || !summary.extract || !url) return null;
-    return { text: summary.extract, url };
+    if (summary.type !== 'standard' || !summary.extract || !url) {
+      return { bio: null, failed: false };
+    }
+    return { bio: { text: summary.extract, url }, failed: false };
   } catch {
-    return null;
+    return { bio: null, failed: true };
   }
 }
 
@@ -93,7 +97,7 @@ async function search(
   b: string,
   fetchFn: typeof fetch,
   signal: AbortSignal,
-): Promise<TrackInfo | null> {
+): Promise<{ info: TrackInfo | null; persist: boolean }> {
   const data = (await getJson(
     fetchFn,
     `https://itunes.apple.com/search?term=${encodeURIComponent(a + ' ' + b)}&entity=song&limit=5`,
@@ -104,14 +108,18 @@ async function search(
       (closeMatch(r.artistName, a) && closeMatch(r.trackName, b)) ||
       (closeMatch(r.artistName, b) && closeMatch(r.trackName, a)),
   );
-  if (!hit) return null;
+  if (!hit) return { info: null, persist: false };
+  const { bio, failed } = await findBio(fetchFn, hit.artistName, signal);
   return {
-    artist: hit.artistName,
-    title: hit.trackName,
-    album: hit.collectionName ?? null,
-    year: hit.releaseDate ? hit.releaseDate.slice(0, 4) : null,
-    coverUrl: hit.artworkUrl100 ? hit.artworkUrl100.replace('100x100bb', '300x300bb') : null,
-    bio: await findBio(fetchFn, hit.artistName, signal),
+    info: {
+      artist: hit.artistName,
+      title: hit.trackName,
+      album: hit.collectionName ?? null,
+      year: hit.releaseDate ? hit.releaseDate.slice(0, 4) : null,
+      coverUrl: hit.artworkUrl100 ? hit.artworkUrl100.replace('100x100bb', '300x300bb') : null,
+      bio,
+    },
+    persist: !failed,
   };
 }
 
@@ -139,9 +147,12 @@ export async function lookupTrack(
     }, opts.timeoutMs ?? 3000);
   });
   try {
-    const info = await Promise.race([search(a, b, fetchFn, controller.signal), timeout]);
+    const { info, persist } = await Promise.race([
+      search(a, b, fetchFn, controller.signal),
+      timeout,
+    ]);
     memory.set(key, info);
-    if (info) writeStored(key, info);
+    if (info && persist) writeStored(key, info);
     return info;
   } catch {
     return null;

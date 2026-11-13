@@ -23,21 +23,41 @@ const wikiSummary = {
   content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Muse_(band)' } },
 };
 
-function router(itunesBody: unknown, wikiOk = true) {
+function router(itunesBody: unknown, wikiOk = true, searchBody: unknown = wikiSearch) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.startsWith('https://itunes.apple.com/')) return Response.json(itunesBody);
     if (!wikiOk) throw new Error('offline');
-    if (url.includes('list=search')) return Response.json(wikiSearch);
+    if (url.includes('list=search')) return Response.json(searchBody);
     if (url.includes('/page/summary/Muse%20(band)')) return Response.json(wikiSummary);
+    if (url.includes('/page/summary/Kings%20of%20Leon')) {
+      return Response.json({ ...wikiSummary, extract: 'Kings of Leon are an American band.' });
+    }
     return new Response('nope', { status: 404 });
   }) as unknown as typeof fetch;
 }
+
+// Node's own (empty) `localStorage` global shadows jsdom's, so tests that look at
+// persistence install an in-memory one: data keys enumerable, methods not.
+function memoryStorage(): Storage {
+  const store: Record<string, string> = {};
+  Object.defineProperties(store, {
+    getItem: { value: (k: string) => (k in store ? store[k] : null) },
+    setItem: { value: (k: string, v: string) => (store[k] = String(v)) },
+    removeItem: { value: (k: string) => delete store[k] },
+  });
+  vi.stubGlobal('localStorage', store);
+  return store as unknown as Storage;
+}
+
+const storedKeys = (storage: Storage) =>
+  Object.keys(storage).filter((k) => k.startsWith('sunflower:lookup:v1:'));
 
 beforeEach(() => clearLookupCache());
 afterEach(() => {
   clearLookupCache();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('lookupTrack', () => {
@@ -80,6 +100,62 @@ describe('lookupTrack', () => {
     expect(info?.bio).toBeNull();
   });
 
+  it('does not persist a track whose bio lookup failed (Wikipedia 5xx)', async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('https://itunes.apple.com/')) {
+        return Response.json(itunes('Muse', 'Uprising'));
+      }
+      return new Response('busy', { status: 503 });
+    }) as unknown as typeof fetch;
+    const storage = memoryStorage();
+    const info = await lookupTrack('Muse', 'Uprising', { fetchFn });
+    expect(info?.title).toBe('Uprising');
+    expect(info?.bio).toBeNull();
+    expect(storedKeys(storage)).toEqual([]);
+  });
+
+  it('does not persist a track when Wikipedia rejects', async () => {
+    const storage = memoryStorage();
+    const info = await lookupTrack('Muse', 'Uprising', {
+      fetchFn: router(itunes('Muse', 'Uprising'), false),
+    });
+    expect(info?.bio).toBeNull();
+    expect(storedKeys(storage)).toEqual([]);
+  });
+
+  it('persists a found track', async () => {
+    const storage = memoryStorage();
+    await lookupTrack('Muse', 'Uprising', { fetchFn: router(itunes('Muse', 'Uprising')) });
+    expect(storedKeys(storage)).toHaveLength(1);
+  });
+
+  it('rejects a Wikipedia title that only starts with the artist name', async () => {
+    const info = await lookupTrack('Kings', 'Hello', {
+      fetchFn: router(itunes('Kings', 'Hello'), true, {
+        query: { search: [{ title: 'Kings of Leon' }] },
+      }),
+    });
+    expect(info?.title).toBe('Hello');
+    expect(info?.bio).toBeNull();
+  });
+
+  it('iTunes rejecting at once gives null and is not cached', async () => {
+    const fail = vi.fn(async () => {
+      throw new Error('offline');
+    }) as unknown as typeof fetch;
+    expect(await lookupTrack('Muse', 'Uprising', { fetchFn: fail })).toBeNull();
+    expect(await lookupTrack('Muse', 'Uprising', { fetchFn: fail })).toBeNull();
+    expect(fail).toHaveBeenCalledTimes(2);
+  });
+
+  it('iTunes non-OK response gives null and is not cached', async () => {
+    const bad = vi.fn(async () => new Response('err', { status: 500 })) as unknown as typeof fetch;
+    expect(await lookupTrack('Muse', 'Uprising', { fetchFn: bad })).toBeNull();
+    expect(await lookupTrack('Muse', 'Uprising', { fetchFn: bad })).toBeNull();
+    expect(bad).toHaveBeenCalledTimes(2);
+  });
+
   it('times out to null and does not cache', async () => {
     const hang = vi.fn(() => new Promise<Response>(() => {})) as unknown as typeof fetch;
     expect(await lookupTrack('Muse', 'Uprising', { fetchFn: hang, timeoutMs: 20 })).toBeNull();
@@ -100,12 +176,10 @@ describe('lookupTrack', () => {
   });
 
   it('survives localStorage throwing', async () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    const blocked = () => {
       throw new Error('blocked');
-    });
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
+    };
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, removeItem: blocked });
     const info = await lookupTrack('Muse', 'Uprising', {
       fetchFn: router(itunes('Muse', 'Uprising')),
     });

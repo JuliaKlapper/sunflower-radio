@@ -14,6 +14,7 @@ import { ScanningOverlay } from '@/components/ScanningOverlay';
 import { StationList } from '@/components/StationList';
 import { SignalReadout } from '@/components/SignalReadout';
 import { EarlierList } from '@/components/EarlierList';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 const DEFAULT_HUE = 330;
 
@@ -78,12 +79,15 @@ export default function Home() {
         <section className="player">
           <header className="app-header">
             <h1 className="wordmark">Sunflower</h1>
-            <span
-              className={`status ${connected ? 'status-on' : 'status-off'}`}
-              data-testid="connection"
-            >
-              {connected ? 'live' : 'connecting…'}
-            </span>
+            <div className="app-header-end">
+              <span
+                className={`status ${connected ? 'status-on' : 'status-off'}`}
+                data-testid="connection"
+              >
+                {connected ? 'live' : 'connecting…'}
+              </span>
+              <ThemeToggle />
+            </div>
           </header>
 
           {state?.advisory ? (

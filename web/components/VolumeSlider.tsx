@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 // Commit on settle/throttle rather than per-pixel: a turn of the slider
 // fires many `change` events, but the Pi only needs the value the user lands on.
@@ -78,6 +78,8 @@ export function VolumeSlider({ volume, onCommit, disabled = false }: VolumeSlide
         min={0}
         max={100}
         value={display}
+        // Paints the filled part of the track up to the thumb.
+        style={{ '--fill': `${display}%` } as CSSProperties}
         disabled={disabled}
         aria-label="Volume"
         onChange={handleChange}

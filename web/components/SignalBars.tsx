@@ -8,8 +8,7 @@ interface SignalBarsProps {
 
 /**
  * Pure signal-strength indicator: maps FIC quality (0-100) onto 5 filled/empty
- * bars. Presentational only — reused by the station list (Phase 1) and the
- * live signal gauge (Phase 2).
+ * bars. Presentational only — used by the station list rows.
  */
 export function SignalBars({ fic }: SignalBarsProps) {
   const filled = Math.max(0, Math.min(BAR_COUNT, Math.round((fic / 100) * BAR_COUNT)));

@@ -12,7 +12,7 @@ and owns the two conversions the rest of the system depends on:
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sunflower_radio.stations import Station
@@ -28,6 +28,10 @@ _STATION_UNAVAILABLE = "Previous station is unavailable — a rescan is recommen
 # history also holds the current one, hence one more.
 _RECENT_SHOWN = 5
 _RECENT_KEPT = _RECENT_SHOWN + 1
+
+# An empty text read keeps the last text this long: the board's -D read often
+# returns only its banner, and stations pause between texts.
+_TEXT_GRACE = timedelta(minutes=3)
 
 
 @dataclass(frozen=True)
@@ -61,6 +65,7 @@ class RadioState:
     station_text: str | None = field(default=None)
     # Newest first, INCLUDES the current text; the snapshot omits it.
     _recent: list[RecentText] = field(default_factory=list, init=False, repr=False)
+    _text_seen_at: datetime | None = field(default=None, init=False, repr=False)
 
     @property
     def raw_volume(self) -> int:
@@ -70,12 +75,17 @@ class RadioState:
     def set_station_text(self, text: str | None, at: datetime) -> None:
         """Set the live text and record it in the recent history.
 
-        None leaves the history alone. A text already in the history moves to
-        the front keeping its first-seen time; a new one is added with `at`.
+        None (an empty read) keeps the last text until it is `_TEXT_GRACE` old,
+        then clears it; the history is left alone. A text already in the history
+        moves to the front keeping its first-seen time; a new one is added with `at`.
         """
-        self.station_text = text
         if text is None:
+            seen = self._text_seen_at
+            if seen is None or at - seen >= _TEXT_GRACE:
+                self.station_text = None
             return
+        self.station_text = text
+        self._text_seen_at = at
         existing = next((e for e in self._recent if e.text == text), None)
         if existing is not None:
             self._recent.remove(existing)

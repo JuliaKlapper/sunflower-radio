@@ -125,6 +125,7 @@ export default function Home() {
           <EarlierList
             stationName={state?.station?.name ?? ''}
             entries={state?.recentTexts ?? []}
+            onCard={nowPlaying?.text ?? null}
           />
 
           <SignalReadout signal={state?.signal ?? null} />

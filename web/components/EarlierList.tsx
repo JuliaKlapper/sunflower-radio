@@ -3,15 +3,17 @@ import type { RecentText } from '@/lib/types';
 interface EarlierListProps {
   stationName: string;
   entries: RecentText[];
+  // The text the now-playing card shows; a held song is not "earlier".
+  onCard?: string | null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** Earlier now-playing texts of the current station, newest first, with local HH:MM. */
-export function EarlierList({ stationName, entries }: EarlierListProps) {
+export function EarlierList({ stationName, entries, onCard = null }: EarlierListProps) {
   const rows = entries.flatMap((entry, index) => {
     const date = new Date(entry.at);
-    if (Number.isNaN(date.getTime())) return [];
+    if (Number.isNaN(date.getTime()) || entry.text === onCard) return [];
     return [
       {
         key: `${entry.at}${entry.text}${index}`,

@@ -12,6 +12,22 @@ describe('EarlierList', () => {
     expect(list).toHaveTextContent('Song A');
   });
 
+  it('leaves out the text the now-playing card is showing', () => {
+    const at = new Date(2026, 10, 13, 15, 0).toISOString();
+    render(
+      <EarlierList
+        stationName="MEGA 80's"
+        entries={[
+          { text: 'A Glass Of Champagne - Sailor', at },
+          { text: 'Older Song', at },
+        ]}
+        onCard="A Glass Of Champagne - Sailor"
+      />,
+    );
+    expect(screen.queryByText('A Glass Of Champagne - Sailor')).toBeNull();
+    expect(screen.getByText('Older Song')).toBeInTheDocument();
+  });
+
   it('renders nothing for no entries', () => {
     render(<EarlierList stationName="Bayern 2" entries={[]} />);
     expect(screen.queryByTestId('earlier')).toBeNull();

@@ -142,8 +142,34 @@ def test_recent_texts_cap_at_five_and_ignore_none() -> None:
     state = RadioState(stations=make_stations())
     for i in range(8):
         state.set_station_text(f"T{i}", at(i))
-    state.set_station_text(None, at(9))
+    state.set_station_text(None, at(20))  # past the grace period: no current text
     assert [r["text"] for r in state.snapshot()["recentTexts"]] == ["T7", "T6", "T5", "T4", "T3"]
+
+
+def test_empty_text_read_keeps_the_last_text_for_a_while() -> None:
+    # The board's -D read is flaky (~1 in 3 returns only the banner) and stations
+    # pause between texts: a short gap must not hide the card or demote the song.
+    state = RadioState(stations=make_stations())
+    state.set_station_text("Sailor - A Glass Of Champagne", at(0))
+    state.set_station_text(None, at(2))
+    assert state.snapshot()["stationText"] == "Sailor - A Glass Of Champagne"
+    assert state.snapshot()["recentTexts"] == []
+
+
+def test_text_clears_after_three_minutes_without_any_text() -> None:
+    state = RadioState(stations=make_stations())
+    state.set_station_text("Song", at(0))
+    state.set_station_text(None, at(3))
+    assert state.snapshot()["stationText"] is None
+    assert [r["text"] for r in state.snapshot()["recentTexts"]] == ["Song"]
+
+
+def test_a_fresh_text_restarts_the_grace_period() -> None:
+    state = RadioState(stations=make_stations())
+    state.set_station_text("Song", at(0))
+    state.set_station_text("Song", at(2))
+    state.set_station_text(None, at(4))
+    assert state.snapshot()["stationText"] == "Song"
 
 
 def test_clear_recent_texts() -> None:

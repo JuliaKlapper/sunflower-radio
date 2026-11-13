@@ -163,6 +163,37 @@ describe('lookupTrack', () => {
     expect(hang).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the iTunes match with bio null when Wikipedia hangs past the timeout', async () => {
+    const fetchFn = vi.fn((input: RequestInfo | URL) =>
+      String(input).startsWith('https://itunes.apple.com/')
+        ? Promise.resolve(Response.json(itunes('Muse', 'Uprising')))
+        : new Promise<Response>(() => {}),
+    ) as unknown as typeof fetch;
+    const storage = memoryStorage();
+    const info = await lookupTrack('Muse', 'Uprising', { fetchFn, timeoutMs: 20 });
+    expect(info?.title).toBe('Uprising');
+    expect(info?.bio).toBeNull();
+    expect(storedKeys(storage)).toEqual([]);
+  });
+
+  it('rejects a song whose title only starts like the radio title', async () => {
+    expect(
+      await lookupTrack('Adele', 'Love', { fetchFn: router(itunes('Adele', 'Lovely Day')) }),
+    ).toBeNull();
+    expect(
+      await lookupTrack('Muse', 'Love and War', {
+        fetchFn: router(itunes('Muse', 'Love and Peace')),
+      }),
+    ).toBeNull();
+  });
+
+  it('accepts an iTunes title with a " - Remastered" style suffix', async () => {
+    const info = await lookupTrack('Muse', 'Uprising', {
+      fetchFn: router(itunes('Muse', 'Uprising - Remastered 2019')),
+    });
+    expect(info?.title).toBe('Uprising - Remastered 2019');
+  });
+
   it('caches found results', async () => {
     const fetchFn = router(itunes('Muse', 'Uprising'));
     await lookupTrack('Muse', 'Uprising', { fetchFn });

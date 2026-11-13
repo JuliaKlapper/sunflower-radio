@@ -57,6 +57,13 @@ export function closeMatch(a: string, b: string): boolean {
   return px !== '' && px === py;
 }
 
+/** Titles must agree exactly once brackets, features and a " - Remastered"-style suffix are gone. */
+export function titleMatch(a: string, b: string): boolean {
+  const base = (s: string) => normalize(s.split(' - ')[0]);
+  const x = base(a);
+  return x !== '' && x === base(b);
+}
+
 export type Display =
   | { kind: 'music'; text: string; track: TrackInfo }
   | { kind: 'neutral'; text: string; primary: string; secondary: string | null }

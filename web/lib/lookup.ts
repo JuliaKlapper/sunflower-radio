@@ -1,4 +1,4 @@
-import { closeMatch, normalize } from '@/lib/nowPlaying';
+import { closeMatch, normalize, titleMatch } from '@/lib/nowPlaying';
 
 export interface TrackInfo {
   artist: string;
@@ -92,24 +92,47 @@ async function findBio(
   }
 }
 
+// Rejects with 'timeout' (and aborts the requests) if `run` takes longer than `ms`.
+async function withTimeout<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('timeout'));
+    }, ms);
+  });
+  try {
+    return await Promise.race([run(controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// iTunes and Wikipedia each get their own `timeoutMs`, so a slow bio never
+// discards a song that already matched.
 async function search(
   a: string,
   b: string,
   fetchFn: typeof fetch,
-  signal: AbortSignal,
+  timeoutMs: number,
 ): Promise<{ info: TrackInfo | null; persist: boolean }> {
-  const data = (await getJson(
-    fetchFn,
-    `https://itunes.apple.com/search?term=${encodeURIComponent(a + ' ' + b)}&entity=song&limit=5`,
-    signal,
+  const data = (await withTimeout(timeoutMs, (signal) =>
+    getJson(
+      fetchFn,
+      `https://itunes.apple.com/search?term=${encodeURIComponent(a + ' ' + b)}&entity=song&limit=5`,
+      signal,
+    ),
   )) as { results?: ItunesResult[] };
   const hit = (data.results ?? []).find(
     (r) =>
-      (closeMatch(r.artistName, a) && closeMatch(r.trackName, b)) ||
-      (closeMatch(r.artistName, b) && closeMatch(r.trackName, a)),
+      (closeMatch(r.artistName, a) && titleMatch(r.trackName, b)) ||
+      (closeMatch(r.artistName, b) && titleMatch(r.trackName, a)),
   );
   if (!hit) return { info: null, persist: false };
-  const { bio, failed } = await findBio(fetchFn, hit.artistName, signal);
+  const { bio, failed } = await withTimeout(timeoutMs, (signal) =>
+    findBio(fetchFn, hit.artistName, signal),
+  ).catch(() => ({ bio: null, failed: true }));
   return {
     info: {
       artist: hit.artistName,
@@ -137,26 +160,12 @@ export async function lookupTrack(
     return stored;
   }
 
-  const fetchFn = opts.fetchFn ?? fetch;
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new Error('timeout'));
-    }, opts.timeoutMs ?? 3000);
-  });
   try {
-    const { info, persist } = await Promise.race([
-      search(a, b, fetchFn, controller.signal),
-      timeout,
-    ]);
+    const { info, persist } = await search(a, b, opts.fetchFn ?? fetch, opts.timeoutMs ?? 3000);
     memory.set(key, info);
     if (info && persist) writeStored(key, info);
     return info;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }

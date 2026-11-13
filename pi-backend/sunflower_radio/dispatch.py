@@ -18,11 +18,14 @@ import enum
 import logging
 import time
 from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from sunflower_radio.broadcaster import Broadcaster, Snapshot
 from sunflower_radio.events import ButtonEvent, Event, EventSource, RotaryEvent
 from sunflower_radio.radio_cli import RadioCli
+from sunflower_radio.settings import Settings, save_settings
 from sunflower_radio.state import RadioState, Selection
 from sunflower_radio.stations import Station, parse_stations
 
@@ -71,13 +74,19 @@ class Dispatcher:
         radio_cli: RadioCli,
         broadcaster: Broadcaster | None = None,
         clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
+        settings_path: Path | None = None,
     ) -> None:
         self._state = state
+        # Where volume + station are saved on every change (None = don't save).
+        self._settings_path = settings_path
+        self._saved: Settings | None = None
         self._cli = radio_cli
         self._broadcaster = broadcaster
         self._mode = Mode.VOLUME
         self._scanning = False
         self._clock = clock
+        self._wall_clock = wall_clock
         self._pressed_at: float | None = None
         # Serializes EVERY board call (tune/volume/scan/poll reads) so the ~4 s
         # signal poll can never interleave with a tune or a 30 s scan.
@@ -85,6 +94,8 @@ class Dispatcher:
         # Set on every tune so the next poll tick refreshes now-playing text
         # promptly (off its slower beat), decoupled from the flaky `-D` read.
         self._text_dirty = False
+        # The previous raw text read, so an empty spell is logged once, not per read.
+        self._last_text_read: str | None = None
         # Debounced degrade-WARN state: when the live FIC first
         # dropped below the threshold, the FIC it dropped from, and whether this
         # episode has already been warned about.
@@ -127,6 +138,7 @@ class Dispatcher:
                 logger.info("volume → %d%% (raw %d)", self._state.volume, self._state.raw_volume)
                 async with self._board_lock:
                     await self._cli.set_volume(self._state.raw_volume)
+                self._save_settings()
             else:
                 self._state.step_station(event.direction)
                 station = self._state.current_station
@@ -141,6 +153,7 @@ class Dispatcher:
         logger.info("volume → %d%% (raw %d)", self._state.volume, self._state.raw_volume)
         async with self._board_lock:
             await self._cli.set_volume(self._state.raw_volume)
+        self._save_settings()
         return await self._broadcast()
 
     async def set_station(self, station_id: int) -> Snapshot:
@@ -170,6 +183,9 @@ class Dispatcher:
             )
             async with self._board_lock:
                 dabinfo = await self._cli.scan()
+            # Only a scan that succeeded makes the old text and history stale.
+            self._state.station_text = None
+            self._state.clear_recent_texts()
             self._state.stations = parse_stations(dabinfo)
             self._log_scan_summary(dabinfo)
             self._state.reconcile(selection)
@@ -199,7 +215,9 @@ class Dispatcher:
         signal = self._signal_from_digrad(digrad)
         self._state.signal = signal
         self._state.station_text = None
+        self._state.clear_recent_texts()
         self._text_dirty = True
+        self._save_settings()
         # A fresh tune is a new degrade episode; seed the baseline FIC for old→new.
         self._last_fic = signal["fic"]
         self._degraded_since = None
@@ -223,14 +241,46 @@ class Dispatcher:
             "valid": valid,
         }
 
+    def _save_settings(self) -> None:
+        """Save volume + station when they changed, so a restart or power cut keeps them.
+
+        A failed write is logged, never raised: it must not break a tune.
+        """
+        if self._settings_path is None:
+            return
+        station = self._state.current_station
+        selection = None if station is None else Selection(srvid=station.srvid, label=station.name)
+        settings = Settings(volume=self._state.volume, selection=selection)
+        if settings == self._saved:
+            return
+        try:
+            save_settings(settings, self._settings_path)
+        except OSError as exc:
+            logger.warning("could not save settings to %s: %s", self._settings_path, exc)
+            return
+        self._saved = settings
+
+    def _log_text_read(self, text: str | None, before: str | None) -> None:
+        """Log what the station sent, on change only, to debug a stale now-playing card."""
+        after = self._state.station_text
+        if text is not None:
+            if text != before:
+                logger.info("text → %s", text)
+        elif before is not None and after is None:
+            logger.info("text cleared — empty past the grace period")
+        elif after is not None and self._last_text_read is not None:
+            logger.info("text read empty — keeping last text (grace)")
+        self._last_text_read = text
+
     async def poll_once(self, text_due: bool) -> None:
-        """One live-signal poll tick: subscriber-gated, lock-serialized, no logging.
+        """One live-signal poll tick: subscriber-gated, lock-serialized.
 
         Skips entirely when no client is watching (gate-per-tick) or a
         scan is rebooting the board. Otherwise reads the live signal (and, on the
         text beat or right after a tune, the now-playing text) under the board
         lock, runs the debounced degrade check, and broadcasts. Routine polls are
-        deliberately NOT logged (noise + SD-card wear).
+        deliberately NOT logged (noise + SD-card wear); only a
+        now-playing text *change* is.
         """
         if self._broadcaster is None or self._broadcaster.subscriber_count == 0:
             return
@@ -241,7 +291,10 @@ class Dispatcher:
             signal = self._signal_from_digrad(await self._cli.digrad_status())
             self._state.signal = signal
             if text_due or self._text_dirty:
-                self._state.station_text = await self._cli.station_text()
+                text = await self._cli.station_text()
+                before = self._state.station_text
+                self._state.set_station_text(text, self._wall_clock())
+                self._log_text_read(text, before)
                 self._text_dirty = False
         if station is not None:
             self._check_degrade(station.name, signal["fic"])

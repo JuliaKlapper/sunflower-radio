@@ -24,3 +24,4 @@ docs/
 
 # --- Personal Pi / WiFi targets (see tools/pi.env.example) ---
 tools/pi.env
+.superpowers/

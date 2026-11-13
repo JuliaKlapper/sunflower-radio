@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 // Commit on settle/throttle rather than per-pixel: a turn of the slider
 // fires many `change` events, but the Pi only needs the value the user lands on.
@@ -70,21 +70,28 @@ export function VolumeSlider({ volume, onCommit, disabled = false }: VolumeSlide
 
   return (
     <div className="volume">
-      <span className="volume-icon" aria-hidden>
-        🔊
+      <span className="volume-label" aria-hidden>
+        VOL
       </span>
-      <input
-        type="range"
-        min={0}
-        max={100}
-        value={display}
-        disabled={disabled}
-        aria-label="Volume"
-        onChange={handleChange}
-        onPointerDown={() => setDragging(true)}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-      />
+      {/* A horizontal range turned upright in CSS: pointer, touch and keys keep
+          working in every browser, low at the bottom. */}
+      <div className="volume-track">
+        <input
+          type="range"
+          aria-orientation="vertical"
+          min={0}
+          max={100}
+          value={display}
+          // Paints the filled part of the track up to the thumb.
+          style={{ '--fill': `${display}%` } as CSSProperties}
+          disabled={disabled}
+          aria-label="Volume"
+          onChange={handleChange}
+          onPointerDown={() => setDragging(true)}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+        />
+      </div>
       <span className="volume-value" data-testid="volume-value">
         {display}%
       </span>

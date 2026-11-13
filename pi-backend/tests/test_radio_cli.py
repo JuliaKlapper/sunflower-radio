@@ -2,8 +2,9 @@
 
 `_extract_digrad` and `_parse_station_text` are the normalization split that
 keeps the subprocess seam a dumb translator: the flaky, board-specific quirks
-(banner "message" lines ahead of the JSON; CP1252 now-playing bytes that crash
-strict UTF-8; banner-only text payloads) are handled here and unit-tested cheaply.
+(banner "message" lines ahead of the JSON; EBU Latin now-playing bytes with the
+board's " 0x" escape, which crash strict UTF-8; banner-only text payloads) are
+handled here and unit-tested cheaply.
 """
 
 from sunflower_radio.radio_cli import _extract_digrad, _parse_station_text
@@ -24,10 +25,25 @@ def test_extract_digrad_parses_banner_prefixed_json() -> None:
     }
 
 
-def test_parse_station_text_decodes_cp1252_and_filters_banners() -> None:
-    # 0x97 is a CP1252 em dash; strict UTF-8 would raise on it (soak constraint).
-    raw = b"Running with DAB firmware 3.2.1\nSPI bus enabled\nThe Weeknd \x97 Blinding Lights\n"
-    assert _parse_station_text(raw) == "The Weeknd — Blinding Lights"
+def test_parse_station_text_decodes_ebu_latin_and_filters_banners() -> None:
+    # DAB text uses the EBU Latin charset (0x91 = ä, 0x99 = ü), and the board
+    # writes each such byte as " 0x" plus the raw byte. Captured live from DLF.
+    raw = (
+        b"Running with DAB firmware 3.2.1\nSPI bus enabled\n"
+        b"Fachkr 0x\x91fte: Interview Martin Sch 0x\x99tz\n"
+    )
+    assert _parse_station_text(raw) == "Fachkräfte: Interview Martin Schütz"
+
+
+def test_parse_station_text_decodes_a_bare_ebu_byte() -> None:
+    # Without the escape the byte is still EBU Latin (0x97 = ö); strict UTF-8
+    # would raise on it (soak constraint).
+    assert _parse_station_text(b"Gr\x97nemeyer\n") == "Grönemeyer"
+
+
+def test_parse_station_text_decodes_d_with_stroke() -> None:
+    # Table C.1: 0xCE is capital D with stroke (U+0110), partner of 0xDE (U+0111).
+    assert _parse_station_text(b"\xceor\xdee\n") == "\u0110or\u0111e"
 
 
 def test_parse_station_text_returns_none_for_a_banner_only_payload() -> None:

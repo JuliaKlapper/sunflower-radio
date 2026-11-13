@@ -12,6 +12,7 @@ import asyncio
 import json
 import time
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,8 @@ from sunflower_radio.broadcaster import Broadcaster
 from sunflower_radio.dispatch import DEGRADE_DEBOUNCE_SECONDS, Dispatcher
 from sunflower_radio.events import ButtonEvent, Event, FakeEventSource, RotaryEvent
 from sunflower_radio.radio_cli import RadioCli
-from sunflower_radio.state import RadioState
+from sunflower_radio.settings import Settings, load_settings
+from sunflower_radio.state import RadioState, Selection
 from sunflower_radio.stations import Station, parse_stations
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -252,6 +254,66 @@ async def test_poll_gated_on_subscribers() -> None:
     assert slot.has_pending  # a snapshot was fanned out
 
 
+async def _dispatcher_with_two_texts() -> tuple[Dispatcher, RadioState]:
+    state = make_state()
+    cli = StubCli(text_sequence=["A", "B"])
+    broadcaster = Broadcaster()
+    broadcaster.subscribe()
+    ticks = iter(range(100))
+    t0 = datetime(2026, 11, 13, 14, 5, tzinfo=UTC)
+    dispatcher = Dispatcher(
+        state=state,
+        radio_cli=cli,
+        broadcaster=broadcaster,
+        wall_clock=lambda: t0 + timedelta(minutes=next(ticks)),
+    )
+    await dispatcher.poll_once(text_due=True)
+    await dispatcher.poll_once(text_due=True)
+    assert [r["text"] for r in state.snapshot()["recentTexts"]] == ["A"]
+    return dispatcher, state
+
+
+async def test_poll_records_recent_texts() -> None:
+    _, state = await _dispatcher_with_two_texts()
+    assert state.snapshot()["recentTexts"][0]["at"] == "2026-11-13T14:05:00+00:00"
+
+
+async def test_tune_clears_recent_texts() -> None:
+    dispatcher, _ = await _dispatcher_with_two_texts()
+    snap = await dispatcher.set_station(1)
+    assert snap["recentTexts"] == []
+    assert snap["stationText"] is None
+
+
+async def test_scan_clears_recent_texts() -> None:
+    dispatcher, _ = await _dispatcher_with_two_texts()
+    snap = await dispatcher.scan()
+    assert snap["recentTexts"] == []
+    # The stub's scan finds no stations, so nothing is tuned: the old text must go too.
+    assert snap["station"] is None
+    assert snap["stationText"] is None
+
+
+async def test_failed_scan_keeps_recent_texts() -> None:
+    class FailingScanCli(StubCli):
+        async def scan(self) -> dict[str, Any]:
+            raise RuntimeError("board error")
+
+    state = make_state()
+    broadcaster = Broadcaster()
+    broadcaster.subscribe()
+    dispatcher = Dispatcher(
+        state=state, radio_cli=FailingScanCli(text_sequence=["A", "B"]), broadcaster=broadcaster
+    )
+    await dispatcher.poll_once(text_due=True)
+    await dispatcher.poll_once(text_due=True)
+    with pytest.raises(RuntimeError):
+        await dispatcher.scan()
+    snap = state.snapshot()
+    assert [r["text"] for r in snap["recentTexts"]] == ["A"]
+    assert snap["stationText"] == "B"
+
+
 async def test_poll_refreshes_text_on_beat() -> None:
     state = make_state()
     cli = StubCli(text_sequence=["Song A", "Song B"])
@@ -285,6 +347,33 @@ async def test_tune_logs_signal_headless(caplog: pytest.LogCaptureFixture) -> No
         await dispatcher.set_station(0)
     assert "digrad" in cli.calls
     assert "tune → #0 BR Klassik · FIC 63 rssi 50 valid=1" in caplog.text
+
+
+async def test_poll_logs_text_changes_only(caplog: pytest.LogCaptureFixture) -> None:
+    state = make_state()
+    reads = ["A", "A", None, None, "B", None, None, None, None]
+    cli = StubCli(text_sequence=reads)
+    broadcaster = Broadcaster()
+    broadcaster.subscribe()
+    ticks = iter(range(100))
+    t0 = datetime(2026, 11, 13, 14, 5, tzinfo=UTC)
+    dispatcher = Dispatcher(
+        state=state,
+        radio_cli=cli,
+        broadcaster=broadcaster,
+        wall_clock=lambda: t0 + timedelta(minutes=next(ticks)),
+    )
+    with caplog.at_level("INFO", logger="sunflower_radio"):
+        for _ in reads:
+            await dispatcher.poll_once(text_due=True)
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("text")]
+    assert lines == [
+        "text → A",
+        "text read empty — keeping last text (grace)",
+        "text → B",
+        "text read empty — keeping last text (grace)",
+        "text cleared — empty past the grace period",
+    ]
 
 
 async def test_degrade_warn_debounced(caplog: pytest.LogCaptureFixture) -> None:
@@ -357,3 +446,37 @@ async def test_board_calls_serialized() -> None:
         dispatcher.set_station(1),
     )
     assert cli.max_concurrent == 1
+
+
+# ------------------------------------------------------------- persistence
+async def test_station_change_is_saved_at_once(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    dispatcher = Dispatcher(state=make_state(), radio_cli=StubCli(), settings_path=path)
+    await dispatcher.set_station(1)
+    assert load_settings(path) == Settings(volume=50, selection=Selection(200, "Bayern 3"))
+
+
+async def test_volume_change_is_saved_at_once(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    dispatcher = Dispatcher(state=make_state(), radio_cli=StubCli(), settings_path=path)
+    await dispatcher.set_volume(30)
+    assert load_settings(path).volume == 30
+    await dispatcher.handle(RotaryEvent(direction=1))  # knob starts in volume mode
+    assert load_settings(path).volume == 31
+
+
+async def test_knob_tune_is_saved(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    dispatcher = Dispatcher(state=make_state(), radio_cli=StubCli(), settings_path=path)
+    await dispatcher.handle(ButtonEvent(pressed=True))
+    await dispatcher.handle(ButtonEvent(pressed=False))  # short press → tuner mode
+    await dispatcher.handle(RotaryEvent(direction=1))
+    assert load_settings(path).selection == Selection(200, "Bayern 3")
+
+
+async def test_a_failed_save_does_not_break_tuning(tmp_path: Path) -> None:
+    path = tmp_path / "missing-dir" / "settings.json"
+    dispatcher = Dispatcher(state=make_state(), radio_cli=StubCli(), settings_path=path)
+    snap = await dispatcher.set_station(1)
+    assert snap["station"]["name"] == "Bayern 3"
+    assert not path.exists()

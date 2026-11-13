@@ -15,6 +15,13 @@ describe('RescanButton', () => {
     render(<RescanButton onScan={vi.fn()} disabled />);
     expect(screen.getByText(/Rescan/).closest('button')).toBeDisabled();
   });
+
+  it('draws its icon as an inline SVG instead of a text glyph', () => {
+    render(<RescanButton onScan={vi.fn()} />);
+    const button = screen.getByRole('button', { name: 'Rescan' });
+    expect(button.querySelector('svg')).not.toBeNull();
+    expect(button.textContent?.trim()).toBe('Rescan');
+  });
 });
 
 describe('ScanningOverlay', () => {
@@ -25,6 +32,7 @@ describe('ScanningOverlay', () => {
 
   it('renders the overlay when visible', () => {
     render(<ScanningOverlay visible />);
-    expect(screen.getByTestId('scanning-overlay')).toHaveTextContent('Scanning airwaves');
+    expect(screen.getByTestId('scanning-overlay')).toHaveTextContent('Scanning airwaves…');
+    expect(screen.getByRole('status')).toBe(screen.getByTestId('scanning-overlay'));
   });
 });

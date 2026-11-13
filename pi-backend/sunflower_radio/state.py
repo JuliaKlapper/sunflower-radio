@@ -12,6 +12,7 @@ and owns the two conversions the rest of the system depends on:
 """
 
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Any
 
 from sunflower_radio.stations import Station
@@ -23,6 +24,15 @@ _HARDWARE_MAX = 63  # the built-in DAC's raw volume ceiling (radio_cli -l 0..63)
 _NO_STATIONS = "No stations found — run a scan."
 _STATION_UNAVAILABLE = "Previous station is unavailable — a rescan is recommended."
 
+# "Earlier on": the snapshot sends up to 5 earlier texts; the private
+# history also holds the current one, hence one more.
+_RECENT_SHOWN = 5
+_RECENT_KEPT = _RECENT_SHOWN + 1
+
+# An empty text read keeps the last text this long: the board's -D read often
+# returns only its banner, and stations pause between texts.
+_TEXT_GRACE = timedelta(minutes=3)
+
 
 @dataclass(frozen=True)
 class Selection:
@@ -30,6 +40,14 @@ class Selection:
 
     srvid: int
     label: str
+
+
+@dataclass(frozen=True)
+class RecentText:
+    """A now-playing text and when it was first seen."""
+
+    text: str
+    at: datetime
 
 
 @dataclass
@@ -45,11 +63,37 @@ class RadioState:
     # the live now-playing label, or None when empty/stale.
     signal: dict[str, Any] | None = field(default=None)
     station_text: str | None = field(default=None)
+    # Newest first, INCLUDES the current text; the snapshot omits it.
+    _recent: list[RecentText] = field(default_factory=list, init=False, repr=False)
+    _text_seen_at: datetime | None = field(default=None, init=False, repr=False)
 
     @property
     def raw_volume(self) -> int:
         """The current wire volume converted to the board's raw 0-63 range."""
         return round(self.volume * _HARDWARE_MAX / 100)
+
+    def set_station_text(self, text: str | None, at: datetime) -> None:
+        """Set the live text and record it in the recent history.
+
+        None (an empty read) keeps the last text until it is `_TEXT_GRACE` old,
+        then clears it; the history is left alone. A text already in the history
+        (e.g. a rotating station slogan) moves to the front with the new `at`, so
+        the list stays in time order.
+        """
+        if text is None:
+            seen = self._text_seen_at
+            if seen is None or at - seen >= _TEXT_GRACE:
+                self.station_text = None
+            return
+        self.station_text = text
+        self._text_seen_at = at
+        self._recent = [e for e in self._recent if e.text != text]
+        self._recent.insert(0, RecentText(text, at))
+        del self._recent[_RECENT_KEPT:]
+
+    def clear_recent_texts(self) -> None:
+        """Forget the history (a new station or a rescan makes it meaningless)."""
+        self._recent.clear()
 
     def step_volume(self, direction: int) -> None:
         """Nudge the volume by one detent, clamped to 0-100."""
@@ -108,4 +152,9 @@ class RadioState:
             "advisory": self.advisory,
             "signal": self.signal,
             "stationText": self.station_text,
+            "recentTexts": [
+                {"text": e.text, "at": e.at.isoformat(timespec="seconds")}
+                for e in self._recent
+                if e.text != self.station_text
+            ][:_RECENT_SHOWN],
         }

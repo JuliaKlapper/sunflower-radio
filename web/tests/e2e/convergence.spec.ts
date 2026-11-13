@@ -17,6 +17,9 @@ test.beforeEach(async ({ request }) => {
 test('a station change in one client converges live on another via SSE', async ({ browser }) => {
   const ctxA = await browser.newContext();
   const ctxB = await browser.newContext();
+  // The now-playing lookup must never need the internet in e2e.
+  await ctxA.route(/itunes\.apple\.com|wikipedia\.org/, (r) => r.abort());
+  await ctxB.route(/itunes\.apple\.com|wikipedia\.org/, (r) => r.abort());
   const pageA = await ctxA.newPage();
   const pageB = await ctxB.newPage();
   await pageA.goto('/');
@@ -24,16 +27,16 @@ test('a station change in one client converges live on another via SSE', async (
   await waitLive(pageA);
   await waitLive(pageB);
 
-  const before = (await pageB.getByTestId('stepper-name').textContent()) ?? '';
+  const before = (await pageB.getByTestId('sunflower-center').textContent()) ?? '';
 
-  // Change the station on A only (immediate tune via the stepper). A reflects the
+  // Change the station on A only (immediate tune via the back/next nav). A reflects the
   // change through its own SSE stream (not the POST echo), so wait for that first.
   await pageA.getByRole('button', { name: 'Next station' }).click();
-  await expect(pageA.getByTestId('stepper-name')).not.toHaveText(before);
-  const afterA = (await pageA.getByTestId('stepper-name').textContent()) ?? '';
+  await expect(pageA.getByTestId('sunflower-center')).not.toHaveText(before);
+  const afterA = (await pageA.getByTestId('sunflower-center').textContent()) ?? '';
 
   // B converges to A's new selection purely via SSE — B never re-fetched.
-  await expect(pageB.getByTestId('stepper-name')).toHaveText(afterA);
+  await expect(pageB.getByTestId('sunflower-center')).toHaveText(afterA);
 
   await ctxA.close();
   await ctxB.close();
@@ -44,6 +47,9 @@ test('a volume change in one client converges live, and a reconnect resyncs', as
 }) => {
   const ctxA = await browser.newContext();
   const ctxB = await browser.newContext();
+  // The now-playing lookup must never need the internet in e2e.
+  await ctxA.route(/itunes\.apple\.com|wikipedia\.org/, (r) => r.abort());
+  await ctxB.route(/itunes\.apple\.com|wikipedia\.org/, (r) => r.abort());
   const pageA = await ctxA.newPage();
   const pageB = await ctxB.newPage();
   await pageA.goto('/');
@@ -67,4 +73,18 @@ test('a volume change in one client converges live, and a reconnect resyncs', as
 
   await ctxA.close();
   await ctxB.close();
+});
+
+test('hovering a petal shows its station name', async ({ page, request }) => {
+  const stations = (await (await request.get('/api/stations')).json()) as {
+    id: number;
+    name: string;
+  }[];
+  await page.route(/itunes\.apple\.com|wikipedia\.org/, (r) => r.abort());
+  await page.goto('/');
+  await waitLive(page);
+  await page.hover('[data-testid="dot-1"]');
+  const tooltip = page.getByTestId('petal-tooltip');
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText(stations.find((s) => s.id === 1)!.name);
 });

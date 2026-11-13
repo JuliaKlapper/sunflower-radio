@@ -1,16 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { ApiRequestError, getStations, scan, setStation, setVolume } from '@/lib/api';
 import { useStateStream } from '@/lib/useStateStream';
+import { useNowPlaying } from '@/lib/useNowPlaying';
 import type { Station } from '@/lib/types';
-import { SunflowerCircle } from '@/components/SunflowerCircle';
-import { StationStepper } from '@/components/StationStepper';
+import { stationHue } from '@/lib/colors';
+import { PetalDial } from '@/components/PetalDial';
+import { StationNav } from '@/components/StationNav';
+import { NowPlayingCard } from '@/components/NowPlayingCard';
 import { VolumeSlider } from '@/components/VolumeSlider';
-import { RescanButton } from '@/components/RescanButton';
 import { ScanningOverlay } from '@/components/ScanningOverlay';
 import { StationList } from '@/components/StationList';
-import { SignalGauge } from '@/components/SignalGauge';
+import { SignalReadout } from '@/components/SignalReadout';
+import { EarlierList } from '@/components/EarlierList';
+import { ThemeToggle } from '@/components/ThemeToggle';
+
+const DEFAULT_HUE = 330;
 
 // The single-screen sunflower control panel. The SSE stream is the one
 // source of truth for the live state; the station *list* is fetched once and
@@ -32,6 +38,11 @@ export default function Home() {
 
   const selectedId = state?.station?.id ?? null;
   const volume = state?.volume ?? 0;
+  const selectedIndex = stations.findIndex((s) => s.id === selectedId);
+  const colorIndex = Math.max(selectedIndex, 0);
+  // No stations or no selection yet: the default pink, not hue 0 (red).
+  const hue = selectedIndex >= 0 ? stationHue(selectedIndex, stations.length) : DEFAULT_HUE;
+  const nowPlaying = useNowPlaying(state?.stationText ?? null, selectedId);
 
   const report = (err: unknown) => {
     setError(err instanceof ApiRequestError ? err.message : 'Request failed');
@@ -63,61 +74,76 @@ export default function Home() {
   }, []);
 
   return (
-    <main className="panel">
-      <header className="panel-header">
-        <h1>🌻 Sunflower</h1>
-        <span
-          className={`status ${connected ? 'status-on' : 'status-off'}`}
-          data-testid="connection"
-        >
-          {connected ? 'live' : 'connecting…'}
-        </span>
-      </header>
+    <main className="app" style={{ '--station-hue': hue } as CSSProperties}>
+      <div className="layout">
+        <section className="player">
+          <header className="app-header">
+            <h1 className="wordmark">Sunflower</h1>
+            <div className="app-header-end">
+              <span
+                className={`status ${connected ? 'status-on' : 'status-off'}`}
+                data-testid="connection"
+              >
+                {connected ? 'live' : 'connecting…'}
+              </span>
+              <ThemeToggle />
+            </div>
+          </header>
 
-      <SunflowerCircle
-        stations={stations}
-        selectedId={selectedId}
-        onSelect={handleSelect}
-        disabled={scanning}
-      />
+          {state?.advisory ? (
+            <p className="notice advisory" data-testid="advisory">
+              {state.advisory}
+            </p>
+          ) : null}
+          {error ? (
+            <p className="notice error" data-testid="error">
+              {error}
+            </p>
+          ) : null}
 
-      {state?.stationText ? (
-        <p className="now-playing" data-testid="now-playing">
-          ♪ {state.stationText}
-        </p>
-      ) : null}
+          <div className="dial-row">
+            <SignalReadout signal={state?.signal ?? null} />
+            <PetalDial
+              stations={stations}
+              selectedId={selectedId}
+              onSelect={handleSelect}
+              disabled={scanning}
+            />
+            <VolumeSlider volume={volume} onCommit={handleVolume} disabled={scanning} />
+          </div>
 
-      <SignalGauge signal={state?.signal ?? null} />
+          <StationNav
+            stations={stations}
+            selectedId={selectedId}
+            onSelect={handleSelect}
+            disabled={scanning}
+          />
 
-      <StationStepper
-        stations={stations}
-        selectedId={selectedId}
-        onSelect={handleSelect}
-        disabled={scanning}
-      />
+          <NowPlayingCard
+            display={nowPlaying}
+            stationName={state?.station?.name ?? ''}
+            stationIndex={colorIndex}
+            stationCount={stations.length}
+          />
 
-      <VolumeSlider volume={volume} onCommit={handleVolume} disabled={scanning} />
+          <EarlierList
+            stationName={state?.station?.name ?? ''}
+            entries={state?.recentTexts ?? []}
+            onCard={nowPlaying?.text ?? null}
+          />
+        </section>
 
-      <StationList
-        stations={stations}
-        selectedId={selectedId}
-        onSelect={handleSelect}
-        disabled={scanning}
-      />
-
-      {state?.advisory ? (
-        <p className="advisory" data-testid="advisory">
-          {state.advisory}
-        </p>
-      ) : null}
-      {error ? (
-        <p className="error" data-testid="error">
-          {error}
-        </p>
-      ) : null}
-
-      <div className="panel-footer">
-        <RescanButton onScan={handleScan} disabled={scanning} />
+        <section className="stations">
+          <StationList
+            stations={stations}
+            selectedId={selectedId}
+            onSelect={handleSelect}
+            disabled={scanning}
+            nowPlaying={state?.stationText ?? null}
+            onScan={handleScan}
+            scanning={scanning}
+          />
+        </section>
       </div>
 
       <ScanningOverlay visible={scanning} />

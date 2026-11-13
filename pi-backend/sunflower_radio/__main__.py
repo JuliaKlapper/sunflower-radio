@@ -119,7 +119,9 @@ async def main() -> None:
     await _startup(state, cli, settings)
 
     broadcaster = Broadcaster()
-    dispatcher = Dispatcher(state=state, radio_cli=cli, broadcaster=broadcaster)
+    dispatcher = Dispatcher(
+        state=state, radio_cli=cli, broadcaster=broadcaster, settings_path=DEFAULT_SETTINGS_PATH
+    )
     app = create_app(
         state=state,
         dispatcher=dispatcher,

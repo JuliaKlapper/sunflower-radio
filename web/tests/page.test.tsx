@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RadioState } from '@/lib/types';
 
@@ -17,6 +17,8 @@ const { api, streamRef } = vi.hoisted(() => ({
 
 vi.mock('@/lib/api', () => api);
 vi.mock('@/lib/useStateStream', () => ({ useStateStream: () => streamRef.current }));
+// The browser-side cover lookup is offline in tests: always "not found".
+vi.mock('@/lib/lookup', () => ({ lookupTrack: vi.fn().mockResolvedValue(null) }));
 
 import Home from '@/app/page';
 
@@ -48,8 +50,86 @@ beforeEach(() => {
 describe('Home', () => {
   it('renders the header and the pre-stream connecting status', async () => {
     render(<Home />);
-    expect(await screen.findByText('🌻 Sunflower')).toBeInTheDocument();
+    expect(await screen.findByText('Sunflower')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('🌻');
     expect(screen.getByTestId('connection')).toHaveTextContent('connecting');
+  });
+
+  it('sets --station-hue from the selected station', async () => {
+    streamRef.current = {
+      state: {
+        volume: 30,
+        station: { id: 1, name: 'Bravo' },
+        advisory: null,
+        signal: null,
+        stationText: null,
+      },
+      connected: true,
+    };
+    const { container } = render(<Home />);
+    await screen.findByTestId('station-row-1');
+    const main = container.querySelector('main') as HTMLElement;
+    expect(main.style.getPropertyValue('--station-hue')).toBe('120');
+  });
+
+  it('falls back to a finite hue when the selection is not in the list', async () => {
+    streamRef.current = {
+      state: {
+        volume: 30,
+        station: { id: 99, name: 'Ghost' },
+        advisory: null,
+        signal: null,
+        stationText: null,
+      },
+      connected: true,
+    };
+    const { container } = render(<Home />);
+    await screen.findByTestId('station-row-1');
+    const main = container.querySelector('main') as HTMLElement;
+    expect(main.style.getPropertyValue('--station-hue')).toBe('330');
+  });
+
+  it('uses the default pink hue before any stations load', () => {
+    api.getStations.mockReturnValue(new Promise(() => {}));
+    const { container } = render(<Home />);
+    const main = container.querySelector('main') as HTMLElement;
+    expect(main.style.getPropertyValue('--station-hue')).toBe('330');
+  });
+
+  it('shows the raw station text on the selected list row', async () => {
+    streamRef.current = {
+      state: {
+        volume: 30,
+        station: { id: 1, name: 'Bravo' },
+        advisory: null,
+        signal: null,
+        stationText: 'Now playing: Artist - Title',
+      },
+      connected: true,
+    };
+    render(<Home />);
+    const row = await screen.findByTestId('station-row-1');
+    expect(within(row).getByTestId('station-row-now')).toHaveTextContent(
+      'Now playing: Artist - Title',
+    );
+  });
+
+  it('shows the advisory in the player column, outside the station list', async () => {
+    streamRef.current = {
+      state: {
+        volume: 30,
+        station: null,
+        advisory: 'No stations found',
+        signal: null,
+        stationText: null,
+      },
+      connected: true,
+    };
+    const { container } = render(<Home />);
+    const advisory = await screen.findByTestId('advisory');
+    expect(advisory).toHaveTextContent('No stations found');
+    expect(container.querySelector('.player')).toContainElement(advisory);
+    expect(screen.getByTestId('station-list')).not.toContainElement(advisory);
   });
 
   it('renders the live station and volume from the stream', async () => {
@@ -69,7 +149,7 @@ describe('Home', () => {
     expect(screen.getByTestId('volume-value')).toHaveTextContent('62%');
   });
 
-  it('renders the station list alongside the circle/stepper', async () => {
+  it('renders the station list alongside the dial and back/next nav', async () => {
     streamRef.current = {
       state: {
         volume: 30,
@@ -81,8 +161,8 @@ describe('Home', () => {
       connected: true,
     };
     render(<Home />);
-    expect(await screen.findByTestId('station-list')).toBeInTheDocument();
-    expect(screen.getByTestId('station-row-0')).toHaveTextContent('Alpha');
+    expect(await screen.findByTestId('station-row-0')).toHaveTextContent('Alpha');
+    expect(screen.getByTestId('station-list')).toBeInTheDocument();
     expect(screen.getByTestId('station-row-1')).toHaveTextContent('Bravo');
   });
 
@@ -98,8 +178,26 @@ describe('Home', () => {
       connected: true,
     };
     render(<Home />);
-    expect(await screen.findByTestId('signal-gauge')).toHaveTextContent('FIC 63');
-    expect(screen.getByTestId('now-playing')).toHaveTextContent('Blinding Lights');
+    expect(await screen.findByTestId('signal-gauge')).toHaveAttribute('aria-label', 'Signal 63');
+    expect(await screen.findByTestId('now-playing')).toHaveTextContent('Blinding Lights');
+  });
+
+  it('shows "Earlier on Alpha" when recentTexts is present', async () => {
+    streamRef.current = {
+      state: {
+        volume: 30,
+        station: { id: 0, name: 'Alpha' },
+        advisory: null,
+        signal: null,
+        stationText: 'Now',
+        recentTexts: [{ text: 'Before', at: new Date(2026, 10, 13, 9, 7).toISOString() }],
+      },
+      connected: true,
+    };
+    render(<Home />);
+    const earlier = await screen.findByTestId('earlier');
+    expect(earlier).toHaveTextContent('Earlier on Alpha');
+    expect(earlier).toHaveTextContent('09:07');
   });
 
   it('hides the now-playing line when stationText is empty', async () => {
@@ -138,8 +236,9 @@ describe('Home', () => {
     render(<Home />);
     await screen.findByTestId('dot-0'); // initial list loaded
     expect(screen.queryByTestId('scanning-overlay')).toBeNull();
+    expect(document.querySelector('.panel-footer')).toBeNull();
 
-    fireEvent.click(screen.getByText(/Rescan/));
+    fireEvent.click(within(screen.getByTestId('station-list')).getByText(/Rescan/));
     expect(api.scan).toHaveBeenCalled();
     expect(screen.getByTestId('scanning-overlay')).toBeInTheDocument();
 

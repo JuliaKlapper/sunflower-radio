@@ -15,6 +15,12 @@ export interface Station {
   quality?: Quality;
 }
 
+export interface RecentText {
+  text: string;
+  // When the text was first seen: ISO 8601 with offset, seconds precision.
+  at: string;
+}
+
 // Shape of `GET /api/state`, every command echo, and every SSE `state` event.
 export interface RadioState {
   volume: number;
@@ -27,6 +33,9 @@ export interface RadioState {
   // now-playing label, null when empty (the UI hides the line).
   signal: Quality | null;
   stationText: string | null;
+  // Additive optional: up to 5 earlier now-playing texts of the current
+  // station, newest first, excluding the current one.
+  recentTexts?: RecentText[];
 }
 
 // Structured error model: the UI branches on the stable `code`.

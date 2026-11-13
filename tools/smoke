@@ -50,8 +50,9 @@ fi
 
 # --- POST /api/volume: actually changes state ------------------------------
 # Pick a target distinct from the current volume so the assertion is meaningful.
-current="$(echo "${state:-{}}" | "$PY" -c 'import sys,json; print(json.load(sys.stdin).get("volume",0))' 2>/dev/null || echo 0)"
-target=$(( current >= 50 ? 30 : 70 ))
+# (Not "${state:-{}}": bash reads that as $state plus a stray "}", breaking the JSON.)
+current="$(printf '%s' "${state:-}" | "$PY" -c 'import sys,json; print(json.load(sys.stdin)["volume"])' 2>/dev/null || true)"
+target=$(( ${current:-0} >= 50 ? 30 : 70 ))
 echoed="$(curl -fsS --max-time 10 -H 'Content-Type: application/json' \
     -d "{\"volume\": $target}" "$BASE/api/volume")" || true
 if [ -n "${echoed:-}" ] && echo "$echoed" | "$PY" -c \
@@ -59,6 +60,12 @@ if [ -n "${echoed:-}" ] && echo "$echoed" | "$PY" -c \
   pass "POST /api/volume → $target"
 else
   fail "POST /api/volume → $target: ${echoed:-<empty>}"
+fi
+# Put the listener's volume back (the Pi saves every volume change), but only
+# if it was read; never guess.
+if [ -n "${current:-}" ]; then
+  curl -fsS --max-time 10 -o /dev/null -H 'Content-Type: application/json' \
+      -d "{\"volume\": $current}" "$BASE/api/volume" || true
 fi
 
 echo

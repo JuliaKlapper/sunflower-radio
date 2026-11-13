@@ -12,6 +12,7 @@ that was the legacy bug.
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any, cast
 
@@ -24,6 +25,23 @@ _SCAN_FILENAME = "ensemblescan__.json"
 # giving up (the soak test saw ~1-in-3 `-D` calls stall ~4 s and return the
 # banner instead of a label). Kept off the hot tune path (Phase 2 cadence).
 _STATION_TEXT_WAIT = 5
+
+# DAB text is EBU Latin (ETSI TS 101 756, table C.1), not CP1252: 0x91 is "ä",
+# not "‘". Bytes 0x80-0xFF in table order; below 0x80 it matches ASCII.
+_EBU_LATIN_HIGH = (
+    "áàéèíìóòúùÑÇŞß¡Ĳ"
+    "âäêëîïôöûüñçşğıĳ"
+    "ªα©‰Ğěňőπ€£$←↑→↓"
+    "º¹²³±İńűµ¿÷°¼½¾§"
+    "ÁÀÉÈÍÌÓÒÚÙŘČŠŽ\u0110Ŀ"  # 0xCE is Đ (D with stroke), not Ð (Eth)
+    "ÂÄÊËÎÏÔÖÛÜřčšžđŀ"
+    "ÃÅÆŒŷÝÕØÞŊŔĆŚŹŦð"
+    "ãåæœŵýõøþŋŕćśźŧÿ"
+)
+_EBU_LATIN = {0x80 + i: ch for i, ch in enumerate(_EBU_LATIN_HIGH)}
+
+# The board prints each non-ASCII byte as " 0x" followed by the raw byte.
+_BOARD_ESCAPE = re.compile(rb" ?0x([\x80-\xff])")
 
 # Banner / preamble lines `radio_cli` prints ahead of (or instead of) the real
 # station-text label; the soak test confirmed a `-D` call may return ONLY these.
@@ -59,12 +77,13 @@ def _extract_digrad(text: str) -> dict[str, Any]:
 def _parse_station_text(raw: bytes) -> str | None:
     """Decode a `radio_cli -D` capture defensively into a label, or None.
 
-    The board emits CP1252 bytes (0x97 crashes strict UTF-8 — a hard soak
-    constraint), so decode as CP1252 with replacement. Blank and banner/preamble
-    lines are dropped; the last surviving line is the label, or None when nothing
-    survives (→ the UI hides the now-playing line).
+    The board emits EBU Latin bytes (0x97 crashes strict UTF-8 — a hard soak
+    constraint), each prefixed with " 0x"; drop the prefix and map every byte, so
+    nothing can fail to decode. Blank and banner/preamble lines are dropped; the
+    last surviving line is the label, or None when nothing survives (→ the UI
+    hides the now-playing line).
     """
-    text = raw.decode("cp1252", errors="replace")
+    text = _BOARD_ESCAPE.sub(rb"\1", raw).decode("latin-1").translate(_EBU_LATIN)
     kept = [
         line.strip()
         for line in text.splitlines()
@@ -124,7 +143,7 @@ class RadioCli:
         return (await self._run_bytes(*args, cwd=cwd)).decode()
 
     async def _run_bytes(self, *args: str, cwd: Path | None = None) -> bytes:
-        """Run the board CLI and return raw stdout bytes (for CP1252 decode sites)."""
+        """Run the board CLI and return raw stdout bytes (for the EBU Latin decode)."""
         proc = await asyncio.create_subprocess_exec(
             self._path,
             *args,

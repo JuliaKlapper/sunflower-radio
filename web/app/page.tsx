@@ -102,6 +102,7 @@ export default function Home() {
           ) : null}
 
           <div className="dial-row">
+            <SignalReadout signal={state?.signal ?? null} />
             <PetalDial
               stations={stations}
               selectedId={selectedId}
@@ -130,8 +131,6 @@ export default function Home() {
             entries={state?.recentTexts ?? []}
             onCard={nowPlaying?.text ?? null}
           />
-
-          <SignalReadout signal={state?.signal ?? null} />
         </section>
 
         <section className="stations">

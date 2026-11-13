@@ -753,30 +753,35 @@ button:disabled {
 
 /* ------------------------------------------------------------ live gauge */
 
+/* Mirrors the volume column: in the free space left of the dial. */
 .signal-gauge {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 0.5rem;
-  font-size: 0.9rem;
-  color: var(--muted);
+  min-width: 24px;
   font-variant-numeric: tabular-nums;
 }
 
 .signal-gauge-label {
-  font-size: 0.7rem;
+  font-size: 0.6rem;
   letter-spacing: 0.12em;
-  text-transform: uppercase;
+  color: var(--muted);
 }
 
 .signal-gauge-fic {
-  color: var(--fg);
+  font-size: 0.9rem;
   font-weight: 600;
+  color: var(--fg);
 }
 
 .signal-gauge-muted {
+  font-size: 0.9rem;
   color: var(--muted);
-  font-style: italic;
 }
 
 /* ---------------------------------------------------------------- earlier */

@@ -178,7 +178,7 @@ describe('Home', () => {
       connected: true,
     };
     render(<Home />);
-    expect(await screen.findByTestId('signal-gauge')).toHaveTextContent('Signal 63');
+    expect(await screen.findByTestId('signal-gauge')).toHaveAttribute('aria-label', 'Signal 63');
     expect(await screen.findByTestId('now-playing')).toHaveTextContent('Blinding Lights');
   });
 

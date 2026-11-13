@@ -19,11 +19,13 @@ import logging
 import time
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from sunflower_radio.broadcaster import Broadcaster, Snapshot
 from sunflower_radio.events import ButtonEvent, Event, EventSource, RotaryEvent
 from sunflower_radio.radio_cli import RadioCli
+from sunflower_radio.settings import Settings, save_settings
 from sunflower_radio.state import RadioState, Selection
 from sunflower_radio.stations import Station, parse_stations
 
@@ -73,8 +75,12 @@ class Dispatcher:
         broadcaster: Broadcaster | None = None,
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
+        settings_path: Path | None = None,
     ) -> None:
         self._state = state
+        # Where volume + station are saved on every change (None = don't save).
+        self._settings_path = settings_path
+        self._saved: Settings | None = None
         self._cli = radio_cli
         self._broadcaster = broadcaster
         self._mode = Mode.VOLUME
@@ -132,6 +138,7 @@ class Dispatcher:
                 logger.info("volume → %d%% (raw %d)", self._state.volume, self._state.raw_volume)
                 async with self._board_lock:
                     await self._cli.set_volume(self._state.raw_volume)
+                self._save_settings()
             else:
                 self._state.step_station(event.direction)
                 station = self._state.current_station
@@ -146,6 +153,7 @@ class Dispatcher:
         logger.info("volume → %d%% (raw %d)", self._state.volume, self._state.raw_volume)
         async with self._board_lock:
             await self._cli.set_volume(self._state.raw_volume)
+        self._save_settings()
         return await self._broadcast()
 
     async def set_station(self, station_id: int) -> Snapshot:
@@ -209,6 +217,7 @@ class Dispatcher:
         self._state.station_text = None
         self._state.clear_recent_texts()
         self._text_dirty = True
+        self._save_settings()
         # A fresh tune is a new degrade episode; seed the baseline FIC for old→new.
         self._last_fic = signal["fic"]
         self._degraded_since = None
@@ -231,6 +240,25 @@ class Dispatcher:
             "rssi": digrad["rssi"],
             "valid": valid,
         }
+
+    def _save_settings(self) -> None:
+        """Save volume + station when they changed, so a restart or power cut keeps them.
+
+        A failed write is logged, never raised: it must not break a tune.
+        """
+        if self._settings_path is None:
+            return
+        station = self._state.current_station
+        selection = None if station is None else Selection(srvid=station.srvid, label=station.name)
+        settings = Settings(volume=self._state.volume, selection=selection)
+        if settings == self._saved:
+            return
+        try:
+            save_settings(settings, self._settings_path)
+        except OSError as exc:
+            logger.warning("could not save settings to %s: %s", self._settings_path, exc)
+            return
+        self._saved = settings
 
     def _log_text_read(self, text: str | None, before: str | None) -> None:
         """Log what the station sent, on change only, to debug a stale now-playing card."""

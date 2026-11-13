@@ -22,7 +22,8 @@ from sunflower_radio.broadcaster import Broadcaster
 from sunflower_radio.dispatch import DEGRADE_DEBOUNCE_SECONDS, Dispatcher
 from sunflower_radio.events import ButtonEvent, Event, FakeEventSource, RotaryEvent
 from sunflower_radio.radio_cli import RadioCli
-from sunflower_radio.state import RadioState
+from sunflower_radio.settings import Settings, load_settings
+from sunflower_radio.state import RadioState, Selection
 from sunflower_radio.stations import Station, parse_stations
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -445,3 +446,37 @@ async def test_board_calls_serialized() -> None:
         dispatcher.set_station(1),
     )
     assert cli.max_concurrent == 1
+
+
+# ------------------------------------------------------------- persistence
+async def test_station_change_is_saved_at_once(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    dispatcher = Dispatcher(state=make_state(), radio_cli=StubCli(), settings_path=path)
+    await dispatcher.set_station(1)
+    assert load_settings(path) == Settings(volume=50, selection=Selection(200, "Bayern 3"))
+
+
+async def test_volume_change_is_saved_at_once(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    dispatcher = Dispatcher(state=make_state(), radio_cli=StubCli(), settings_path=path)
+    await dispatcher.set_volume(30)
+    assert load_settings(path).volume == 30
+    await dispatcher.handle(RotaryEvent(direction=1))  # knob starts in volume mode
+    assert load_settings(path).volume == 31
+
+
+async def test_knob_tune_is_saved(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    dispatcher = Dispatcher(state=make_state(), radio_cli=StubCli(), settings_path=path)
+    await dispatcher.handle(ButtonEvent(pressed=True))
+    await dispatcher.handle(ButtonEvent(pressed=False))  # short press → tuner mode
+    await dispatcher.handle(RotaryEvent(direction=1))
+    assert load_settings(path).selection == Selection(200, "Bayern 3")
+
+
+async def test_a_failed_save_does_not_break_tuning(tmp_path: Path) -> None:
+    path = tmp_path / "missing-dir" / "settings.json"
+    dispatcher = Dispatcher(state=make_state(), radio_cli=StubCli(), settings_path=path)
+    snap = await dispatcher.set_station(1)
+    assert snap["station"]["name"] == "Bayern 3"
+    assert not path.exists()

@@ -38,3 +38,16 @@ def test_save_with_no_selection_persists_null_station(tmp_path: Path) -> None:
     raw = json.loads(path.read_text())
     assert raw["station"] is None
     assert load_settings(path) == Settings(volume=30, selection=None)
+
+
+def test_unreadable_file_yields_defaults(tmp_path: Path) -> None:
+    # A power cut can leave a half-written file; the radio must still boot.
+    path = tmp_path / "settings.json"
+    path.write_text('{"volume": 4')
+    assert load_settings(path) == Settings()
+
+
+def test_save_leaves_no_temp_file(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    save_settings(Settings(volume=30), path)
+    assert [p.name for p in tmp_path.iterdir()] == ["settings.json"]

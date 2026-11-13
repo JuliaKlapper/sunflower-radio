@@ -59,6 +59,7 @@ def test_get_state_returns_the_wire_shape(client: TestClient) -> None:
         "advisory": None,
         "signal": None,
         "stationText": None,
+        "recentTexts": [],
     }
 
 
@@ -79,6 +80,7 @@ def test_post_volume_echoes_full_state(client: TestClient) -> None:
         "advisory": None,
         "signal": None,
         "stationText": None,
+        "recentTexts": [],
     }
 
 
@@ -175,4 +177,5 @@ async def test_events_stream_opens_with_the_current_state() -> None:
         "advisory": None,
         "signal": None,
         "stationText": None,
+        "recentTexts": [],
     }

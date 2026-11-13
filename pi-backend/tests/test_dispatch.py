@@ -12,6 +12,7 @@ import asyncio
 import json
 import time
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -250,6 +251,43 @@ async def test_poll_gated_on_subscribers() -> None:
     assert "digrad" in cli.calls
     assert state.signal == {"fic": 80, "rssi": 50, "valid": True}
     assert slot.has_pending  # a snapshot was fanned out
+
+
+async def _dispatcher_with_two_texts() -> tuple[Dispatcher, RadioState]:
+    state = make_state()
+    cli = StubCli(text_sequence=["A", "B"])
+    broadcaster = Broadcaster()
+    broadcaster.subscribe()
+    ticks = iter(range(100))
+    t0 = datetime(2026, 11, 13, 14, 5, tzinfo=UTC)
+    dispatcher = Dispatcher(
+        state=state,
+        radio_cli=cli,
+        broadcaster=broadcaster,
+        wall_clock=lambda: t0 + timedelta(minutes=next(ticks)),
+    )
+    await dispatcher.poll_once(text_due=True)
+    await dispatcher.poll_once(text_due=True)
+    assert [r["text"] for r in state.snapshot()["recentTexts"]] == ["A"]
+    return dispatcher, state
+
+
+async def test_poll_records_recent_texts() -> None:
+    _, state = await _dispatcher_with_two_texts()
+    assert state.snapshot()["recentTexts"][0]["at"] == "2026-11-13T14:05:00+00:00"
+
+
+async def test_tune_clears_recent_texts() -> None:
+    dispatcher, _ = await _dispatcher_with_two_texts()
+    snap = await dispatcher.set_station(1)
+    assert snap["recentTexts"] == []
+    assert snap["stationText"] is None
+
+
+async def test_scan_clears_recent_texts() -> None:
+    dispatcher, _ = await _dispatcher_with_two_texts()
+    snap = await dispatcher.scan()
+    assert snap["recentTexts"] == []
 
 
 async def test_poll_refreshes_text_on_beat() -> None:

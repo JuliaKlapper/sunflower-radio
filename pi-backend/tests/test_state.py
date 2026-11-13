@@ -6,6 +6,8 @@ selection-reconciliation helper (ServId → Label → fallback-to-index-0 + advi
 including the empty-list / station-gone edge cases that must never crash.
 """
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from sunflower_radio.dispatch import Dispatcher
@@ -84,6 +86,7 @@ def test_snapshot_shape_with_a_selection() -> None:
         "advisory": None,
         "signal": None,
         "stationText": None,
+        "recentTexts": [],
     }
 
 
@@ -101,12 +104,54 @@ def test_snapshot_includes_signal_and_text() -> None:
     fresh = state.snapshot()
     assert fresh["signal"] is None
     assert fresh["stationText"] is None
+    assert fresh["recentTexts"] == []
     # Set values surface on the snapshot; FIC is forced to 0 when valid is 0.
     state.signal = Dispatcher._signal_from_digrad({"valid": 0, "FIC_quality": 42, "rssi": 51})
     state.station_text = "The Weeknd – Blinding Lights"
     snap = state.snapshot()
     assert snap["signal"] == {"fic": 0, "rssi": 51, "valid": False}
     assert snap["stationText"] == "The Weeknd – Blinding Lights"
+
+
+T0 = datetime(2026, 11, 13, 14, 5, tzinfo=UTC)
+
+
+def at(minutes: int) -> datetime:
+    return T0 + timedelta(minutes=minutes)
+
+
+def test_recent_texts_exclude_current_and_are_newest_first() -> None:
+    state = RadioState(stations=make_stations())
+    state.set_station_text("A", at(0))
+    state.set_station_text("B", at(1))
+    state.set_station_text("C", at(2))
+    assert [r["text"] for r in state.snapshot()["recentTexts"]] == ["B", "A"]
+
+
+def test_recent_text_reappearing_moves_to_top_keeping_first_seen() -> None:
+    state = RadioState(stations=make_stations())
+    for i, t in enumerate(["Song", "Slogan", "Song", "Slogan", "Next"]):
+        state.set_station_text(t, at(i))
+    recent = state.snapshot()["recentTexts"]
+    assert [r["text"] for r in recent] == ["Slogan", "Song"]
+    assert recent[0]["at"] == at(1).isoformat(timespec="seconds")
+    assert recent[1]["at"] == at(0).isoformat(timespec="seconds")
+
+
+def test_recent_texts_cap_at_five_and_ignore_none() -> None:
+    state = RadioState(stations=make_stations())
+    for i in range(8):
+        state.set_station_text(f"T{i}", at(i))
+    state.set_station_text(None, at(9))
+    assert [r["text"] for r in state.snapshot()["recentTexts"]] == ["T7", "T6", "T5", "T4", "T3"]
+
+
+def test_clear_recent_texts() -> None:
+    state = RadioState(stations=make_stations())
+    state.set_station_text("A", at(0))
+    state.set_station_text("B", at(1))
+    state.clear_recent_texts()
+    assert state.snapshot()["recentTexts"] == []
 
 
 # --- reconciliation -------------------------------------------------------

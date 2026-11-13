@@ -18,6 +18,7 @@ import enum
 import logging
 import time
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from sunflower_radio.broadcaster import Broadcaster, Snapshot
@@ -71,6 +72,7 @@ class Dispatcher:
         radio_cli: RadioCli,
         broadcaster: Broadcaster | None = None,
         clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
     ) -> None:
         self._state = state
         self._cli = radio_cli
@@ -78,6 +80,7 @@ class Dispatcher:
         self._mode = Mode.VOLUME
         self._scanning = False
         self._clock = clock
+        self._wall_clock = wall_clock
         self._pressed_at: float | None = None
         # Serializes EVERY board call (tune/volume/scan/poll reads) so the ~4 s
         # signal poll can never interleave with a tune or a 30 s scan.
@@ -162,6 +165,7 @@ class Dispatcher:
         if self._scanning:
             raise RadioBusy("scan already in progress")
         self._scanning = True
+        self._state.clear_recent_texts()
         try:
             logger.info("scan starting — full ensemble rescan (~30s, audio drops)")
             previous = self._state.current_station
@@ -199,6 +203,7 @@ class Dispatcher:
         signal = self._signal_from_digrad(digrad)
         self._state.signal = signal
         self._state.station_text = None
+        self._state.clear_recent_texts()
         self._text_dirty = True
         # A fresh tune is a new degrade episode; seed the baseline FIC for old→new.
         self._last_fic = signal["fic"]
@@ -241,7 +246,7 @@ class Dispatcher:
             signal = self._signal_from_digrad(await self._cli.digrad_status())
             self._state.signal = signal
             if text_due or self._text_dirty:
-                self._state.station_text = await self._cli.station_text()
+                self._state.set_station_text(await self._cli.station_text(), self._wall_clock())
                 self._text_dirty = False
         if station is not None:
             self._check_degrade(station.name, signal["fic"])

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { ApiRequestError, getStations, scan, setStation, setVolume } from '@/lib/api';
 import { useStateStream } from '@/lib/useStateStream';
 import { useNowPlaying } from '@/lib/useNowPlaying';
+import { useSignalHistory } from '@/lib/useSignalHistory';
 import type { Station } from '@/lib/types';
 import { stationHue } from '@/lib/colors';
 import { PetalDial } from '@/components/PetalDial';
@@ -13,7 +14,8 @@ import { VolumeSlider } from '@/components/VolumeSlider';
 import { RescanButton } from '@/components/RescanButton';
 import { ScanningOverlay } from '@/components/ScanningOverlay';
 import { StationList } from '@/components/StationList';
-import { SignalGauge } from '@/components/SignalGauge';
+import { SignalSparkline } from '@/components/SignalSparkline';
+import { EarlierList } from '@/components/EarlierList';
 
 // The single-screen sunflower control panel. The SSE stream is the one
 // source of truth for the live state; the station *list* is fetched once and
@@ -38,6 +40,7 @@ export default function Home() {
   const selectedIndex = stations.findIndex((s) => s.id === selectedId);
   const colorIndex = Math.max(selectedIndex, 0);
   const hue = stationHue(colorIndex, stations.length);
+  const signalHistory = useSignalHistory(state?.signal ?? null, selectedId);
   const nowPlaying = useNowPlaying(state?.stationText ?? null, selectedId);
 
   const report = (err: unknown) => {
@@ -104,7 +107,12 @@ export default function Home() {
             stationCount={stations.length}
           />
 
-          <SignalGauge signal={state?.signal ?? null} />
+          <EarlierList
+            stationName={state?.station?.name ?? ''}
+            entries={state?.recentTexts ?? []}
+          />
+
+          <SignalSparkline signal={state?.signal ?? null} history={signalHistory} />
 
           <VolumeSlider volume={volume} onCommit={handleVolume} disabled={scanning} />
         </section>

@@ -70,8 +70,8 @@ export function VolumeSlider({ volume, onCommit, disabled = false }: VolumeSlide
 
   return (
     <div className="volume">
-      <span className="volume-icon" aria-hidden>
-        🔊
+      <span className="volume-label" aria-hidden>
+        VOL
       </span>
       <input
         type="range"

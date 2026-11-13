@@ -135,8 +135,26 @@ describe('Home', () => {
       connected: true,
     };
     render(<Home />);
-    expect(await screen.findByTestId('signal-gauge')).toHaveTextContent('FIC 63');
+    expect(await screen.findByTestId('signal-gauge')).toHaveTextContent('Signal 63');
     expect(await screen.findByTestId('now-playing')).toHaveTextContent('Blinding Lights');
+  });
+
+  it('shows "Earlier on Alpha" when recentTexts is present', async () => {
+    streamRef.current = {
+      state: {
+        volume: 30,
+        station: { id: 0, name: 'Alpha' },
+        advisory: null,
+        signal: null,
+        stationText: 'Now',
+        recentTexts: [{ text: 'Before', at: new Date(2026, 10, 13, 9, 7).toISOString() }],
+      },
+      connected: true,
+    };
+    render(<Home />);
+    const earlier = await screen.findByTestId('earlier');
+    expect(earlier).toHaveTextContent('Earlier on Alpha');
+    expect(earlier).toHaveTextContent('09:07');
   });
 
   it('hides the now-playing line when stationText is empty', async () => {

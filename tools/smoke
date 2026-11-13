@@ -60,6 +60,9 @@ if [ -n "${echoed:-}" ] && echo "$echoed" | "$PY" -c \
 else
   fail "POST /api/volume → $target: ${echoed:-<empty>}"
 fi
+# Put the listener's volume back (the Pi saves every volume change).
+curl -fsS --max-time 10 -o /dev/null -H 'Content-Type: application/json' \
+    -d "{\"volume\": $current}" "$BASE/api/volume" || true
 
 echo
 if [ "$FAILURES" -eq 0 ]; then

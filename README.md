@@ -137,7 +137,7 @@ Open the radio at its stable mDNS address on any network the Pi is on
 
 Replace `raspberrypi` with your Pi's hostname (run `hostname` on the Pi to see
 it), or use `http://<pi-ip>/` if mDNS is unavailable on your device. The
-dial, now-playing card, and volume slider all update live via SSE; changes
+dial, the upright volume slider beside it, and the now-playing card all update live via SSE; changes
 from the knob or another browser are reflected immediately on every client. For the WiFi
 fallback + stable-address setup, run `sudo tools/network-setup` on the Pi.
 

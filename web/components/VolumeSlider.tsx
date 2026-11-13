@@ -73,20 +73,25 @@ export function VolumeSlider({ volume, onCommit, disabled = false }: VolumeSlide
       <span className="volume-label" aria-hidden>
         VOL
       </span>
-      <input
-        type="range"
-        min={0}
-        max={100}
-        value={display}
-        // Paints the filled part of the track up to the thumb.
-        style={{ '--fill': `${display}%` } as CSSProperties}
-        disabled={disabled}
-        aria-label="Volume"
-        onChange={handleChange}
-        onPointerDown={() => setDragging(true)}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-      />
+      {/* A horizontal range turned upright in CSS: pointer, touch and keys keep
+          working in every browser, low at the bottom. */}
+      <div className="volume-track">
+        <input
+          type="range"
+          aria-orientation="vertical"
+          min={0}
+          max={100}
+          value={display}
+          // Paints the filled part of the track up to the thumb.
+          style={{ '--fill': `${display}%` } as CSSProperties}
+          disabled={disabled}
+          aria-label="Volume"
+          onChange={handleChange}
+          onPointerDown={() => setDragging(true)}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+        />
+      </div>
       <span className="volume-value" data-testid="volume-value">
         {display}%
       </span>

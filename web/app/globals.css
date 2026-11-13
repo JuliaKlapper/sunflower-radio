@@ -501,24 +501,45 @@ button:disabled {
 
 /* ---------------------------------------------------------------- volume */
 
+/* The volume stands upright in the free space right of the dial: the dial
+   stays centred, the slider sits on the row's right edge. */
+.dial-row {
+  position: relative;
+}
+
 .volume {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .volume-label {
-  font-size: 0.7rem;
+  font-size: 0.6rem;
   letter-spacing: 0.12em;
   color: var(--muted);
+}
+
+.volume-track {
+  position: relative;
+  width: 24px;
+  height: 180px;
 }
 
 /* Fully custom range so the thumb sits centred on the thin track in every
    browser; --fill (set inline) paints the part left of the thumb. */
 .volume input[type='range'] {
-  flex: 1;
-  height: 20px;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 180px;
+  height: 24px;
   margin: 0;
+  transform: translate(-50%, -50%) rotate(-90deg);
   background: transparent;
   -webkit-appearance: none;
   appearance: none;
@@ -587,8 +608,7 @@ button:disabled {
 }
 
 .volume-value {
-  min-width: 3rem;
-  text-align: right;
+  font-size: 0.7rem;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }

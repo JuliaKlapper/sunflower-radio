@@ -101,12 +101,15 @@ export default function Home() {
             </p>
           ) : null}
 
-          <PetalDial
-            stations={stations}
-            selectedId={selectedId}
-            onSelect={handleSelect}
-            disabled={scanning}
-          />
+          <div className="dial-row">
+            <PetalDial
+              stations={stations}
+              selectedId={selectedId}
+              onSelect={handleSelect}
+              disabled={scanning}
+            />
+            <VolumeSlider volume={volume} onCommit={handleVolume} disabled={scanning} />
+          </div>
 
           <StationNav
             stations={stations}
@@ -129,8 +132,6 @@ export default function Home() {
           />
 
           <SignalReadout signal={state?.signal ?? null} />
-
-          <VolumeSlider volume={volume} onCommit={handleVolume} disabled={scanning} />
         </section>
 
         <section className="stations">

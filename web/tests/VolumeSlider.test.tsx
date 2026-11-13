@@ -8,6 +8,11 @@ afterEach(() => {
 });
 
 describe('VolumeSlider', () => {
+  it('is a vertical slider', () => {
+    render(<VolumeSlider volume={40} onCommit={vi.fn()} />);
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-orientation', 'vertical');
+  });
+
   it('commits debounced — one call with the settled value, not per-pixel', () => {
     vi.useFakeTimers();
     const onCommit = vi.fn();

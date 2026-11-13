@@ -15,7 +15,6 @@
   --bg-raised: rgba(255, 255, 255, 0.06);
   --fg: #fff;
   --accent: #fff;
-  --accent-soft: rgba(255, 255, 255, 0.5);
   --muted: rgba(255, 255, 255, 0.55);
   --border: rgba(255, 255, 255, 0.08);
   --danger: #ff7a7a;
@@ -661,13 +660,6 @@ button:disabled {
   font-size: 0.7rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-}
-
-.sparkline polyline {
-  stroke: var(--accent-soft);
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-  stroke-linecap: round;
 }
 
 .signal-gauge-fic {

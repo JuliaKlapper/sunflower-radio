@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { ApiRequestError, getStations, scan, setStation, setVolume } from '@/lib/api';
 import { useStateStream } from '@/lib/useStateStream';
 import { useNowPlaying } from '@/lib/useNowPlaying';
-import { useSignalHistory } from '@/lib/useSignalHistory';
 import type { Station } from '@/lib/types';
 import { stationHue } from '@/lib/colors';
 import { PetalDial } from '@/components/PetalDial';
@@ -13,7 +12,7 @@ import { NowPlayingCard } from '@/components/NowPlayingCard';
 import { VolumeSlider } from '@/components/VolumeSlider';
 import { ScanningOverlay } from '@/components/ScanningOverlay';
 import { StationList } from '@/components/StationList';
-import { SignalSparkline } from '@/components/SignalSparkline';
+import { SignalReadout } from '@/components/SignalReadout';
 import { EarlierList } from '@/components/EarlierList';
 
 const DEFAULT_HUE = 330;
@@ -42,7 +41,6 @@ export default function Home() {
   const colorIndex = Math.max(selectedIndex, 0);
   // No stations or no selection yet: the default pink, not hue 0 (red).
   const hue = selectedIndex >= 0 ? stationHue(selectedIndex, stations.length) : DEFAULT_HUE;
-  const signalHistory = useSignalHistory(state?.signal ?? null, selectedId);
   const nowPlaying = useNowPlaying(state?.stationText ?? null, selectedId);
 
   const report = (err: unknown) => {
@@ -125,7 +123,7 @@ export default function Home() {
             entries={state?.recentTexts ?? []}
           />
 
-          <SignalSparkline signal={state?.signal ?? null} history={signalHistory} />
+          <SignalReadout signal={state?.signal ?? null} />
 
           <VolumeSlider volume={volume} onCommit={handleVolume} disabled={scanning} />
         </section>

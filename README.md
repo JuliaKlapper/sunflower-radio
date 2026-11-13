@@ -160,8 +160,8 @@ immediately. The Rescan button sits in the list header.
 **Live signal + now-playing**
 
 Under the dial, the now-playing card shows the text the station is
-broadcasting. Below it, reception is shown as `Signal NN` (the FIC, 0-100)
-with a small sparkline of the recent readings; hover it to see the `rssi`. It
+broadcasting. Below it, reception is shown as `Signal NN` (the FIC, 0-100);
+hover it to see the `rssi`. It
 refreshes about every 4 seconds while at least one browser is connected. The
 live read only runs while someone is watching; every tune is logged with its
 FIC/rssi even with no browser open, so the road story is in `tools/logs`

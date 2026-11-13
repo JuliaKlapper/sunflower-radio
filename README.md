@@ -137,27 +137,48 @@ Open the radio at its stable mDNS address on any network the Pi is on
 
 Replace `raspberrypi` with your Pi's hostname (run `hostname` on the Pi to see
 it), or use `http://<pi-ip>/` if mDNS is unavailable on your device. The
-sunflower dial, stepper, and volume slider all update live via SSE — changes
+dial, now-playing card, and volume slider all update live via SSE; changes
 from the knob or another browser are reflected immediately on every client. For the WiFi
 fallback + stable-address setup, run `sudo tools/network-setup` on the Pi.
 
+The page uses a dark "night bloom" look. Each station is a petal in a round
+dial, coloured around the rainbow. The petal you are listening to is
+highlighted and the page glows in its colour. Hover a petal to see the
+station name, or tap it to tune. The station number in the middle of the dial
+is the station id, starting at 00. Back and next buttons under the dial step
+through the stations and show `NN / total`.
+
 **Station list**
 
-Below the volume slider, a scrollable list shows every scanned station in
-positional order with its scan-time signal quality: 5 signal bars, the
-numeric FIC (0–100), and a secondary `rssi` reading. Marginal stations
-(FIC below 50) are greyed but stay fully legible — nothing is hidden,
-sorted, or auto-skipped. Tapping a row tunes it immediately.
+Next to the dial (below it on a narrow screen), a scrollable list shows every
+scanned station in positional order with its station number, 5 signal bars,
+the numeric FIC (0-100), and a secondary `rssi` reading. These are the
+scan-time values. Marginal stations (FIC below 50) are greyed but stay fully
+legible; nothing is hidden, sorted, or auto-skipped. Tapping a row tunes it
+immediately. The Rescan button sits in the list header.
 
 **Live signal + now-playing**
 
-Under the sunflower dial, a live gauge shows the currently-tuned station's
-reception — 5 signal bars, the numeric FIC (0–100), and a secondary `rssi`
-readout — refreshed about every 4 seconds while at least one browser is
-connected. A now-playing line appears for stations that broadcast text and
-hides when there is none. The live read only runs while someone is watching;
-every tune is logged with its FIC/rssi even with no browser open, so the road
-story is in `tools/logs` regardless.
+Under the dial, the now-playing card shows the text the station is
+broadcasting. Reception is shown as 5 signal bars, the numeric FIC (0-100), a
+secondary `rssi` readout, and a small sparkline of the last readings. It
+refreshes about every 4 seconds while at least one browser is connected. The
+live read only runs while someone is watching; every tune is logged with its
+FIC/rssi even with no browser open, so the road story is in `tools/logs`
+regardless.
+
+When the text looks like a song ("Artist - Title"), the card tries to find the
+cover art, album, year and a short artist bio. It also offers a "listen
+again" link that searches ARD Sounds (German public stations), ORF Sound
+(Austrian stations), or otherwise runs a DuckDuckGo web search.
+
+These lookups go from your browser directly to iTunes Search and English
+Wikipedia. Nothing goes through the Pi. Without internet access the card just
+shows the station text, with no covers, no bio and no errors.
+
+"Earlier on <station>" lists the last few different texts (up to 5). The Pi
+keeps them in memory, so every browser sees the same list. The list is
+cleared when you change station or rescan.
 
 **Rescan**
 

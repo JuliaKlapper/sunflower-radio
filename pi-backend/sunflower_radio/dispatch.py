@@ -60,6 +60,10 @@ class RadioBusy(Exception):
     """A scan is already in progress; a second concurrent request is rejected (→ 409)."""
 
 
+# How long the knob must rest before a volume change is written to the SD card.
+SAVE_DELAY_SECONDS = 1.0
+
+
 class Mode(enum.Enum):
     VOLUME = enum.auto()
     TUNER = enum.auto()
@@ -76,11 +80,17 @@ class Dispatcher:
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
         settings_path: Path | None = None,
+        restored: Settings | None = None,
+        save_delay: float = SAVE_DELAY_SECONDS,
     ) -> None:
         self._state = state
         # Where volume + station are saved on every change (None = don't save).
         self._settings_path = settings_path
-        self._saved: Settings | None = None
+        # What the file holds now; starts as the settings restored at startup.
+        self._saved = restored
+        # Volume saves wait until the knob settles, so a fast turn is one write.
+        self._save_delay = save_delay
+        self._pending_save: asyncio.TimerHandle | None = None
         self._cli = radio_cli
         self._broadcaster = broadcaster
         self._mode = Mode.VOLUME
@@ -138,7 +148,7 @@ class Dispatcher:
                 logger.info("volume → %d%% (raw %d)", self._state.volume, self._state.raw_volume)
                 async with self._board_lock:
                     await self._cli.set_volume(self._state.raw_volume)
-                self._save_settings()
+                self._save_settings_soon()
             else:
                 self._state.step_station(event.direction)
                 station = self._state.current_station
@@ -153,7 +163,7 @@ class Dispatcher:
         logger.info("volume → %d%% (raw %d)", self._state.volume, self._state.raw_volume)
         async with self._board_lock:
             await self._cli.set_volume(self._state.raw_volume)
-        self._save_settings()
+        self._save_settings_soon()
         return await self._broadcast()
 
     async def set_station(self, station_id: int) -> Snapshot:
@@ -177,10 +187,7 @@ class Dispatcher:
         self._scanning = True
         try:
             logger.info("scan starting — full ensemble rescan (~30s, audio drops)")
-            previous = self._state.current_station
-            selection = (
-                None if previous is None else Selection(srvid=previous.srvid, label=previous.name)
-            )
+            selection = Selection.of(self._state.current_station)
             async with self._board_lock:
                 dabinfo = await self._cli.scan()
             # Only a scan that succeeded makes the old text and history stale.
@@ -217,7 +224,7 @@ class Dispatcher:
         self._state.station_text = None
         self._state.clear_recent_texts()
         self._text_dirty = True
-        self._save_settings()
+        self.save_settings()
         # A fresh tune is a new degrade episode; seed the baseline FIC for old→new.
         self._last_fic = signal["fic"]
         self._degraded_since = None
@@ -241,15 +248,29 @@ class Dispatcher:
             "valid": valid,
         }
 
-    def _save_settings(self) -> None:
-        """Save volume + station when they changed, so a restart or power cut keeps them.
+    def _save_settings_soon(self) -> None:
+        """Save once no further volume change arrives within the save delay."""
+        if self._pending_save is not None:
+            self._pending_save.cancel()
+        self._pending_save = asyncio.get_running_loop().call_later(
+            self._save_delay, self.save_settings
+        )
 
-        A failed write is logged, never raised: it must not break a tune.
+    def save_settings(self) -> None:
+        """Save volume + station now when they changed, so a restart or power cut keeps them.
+
+        Also writes a volume change still waiting in `_save_settings_soon`. With
+        no station (missing cache, empty rescan) the remembered one is kept. A
+        failed write is logged, never raised: it must not break a tune or shutdown.
         """
+        if self._pending_save is not None:
+            self._pending_save.cancel()
+            self._pending_save = None
         if self._settings_path is None:
             return
-        station = self._state.current_station
-        selection = None if station is None else Selection(srvid=station.srvid, label=station.name)
+        selection = Selection.of(self._state.current_station)
+        if selection is None and self._saved is not None:
+            selection = self._saved.selection
         settings = Settings(volume=self._state.volume, selection=selection)
         if settings == self._saved:
             return

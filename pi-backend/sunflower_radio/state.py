@@ -41,6 +41,11 @@ class Selection:
     srvid: int
     label: str
 
+    @classmethod
+    def of(cls, station: Station | None) -> "Selection | None":
+        """The selection that identifies a station, or None for no station."""
+        return None if station is None else cls(srvid=station.srvid, label=station.name)
+
 
 @dataclass(frozen=True)
 class RecentText:

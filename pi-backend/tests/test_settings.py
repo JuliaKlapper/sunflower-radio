@@ -5,7 +5,10 @@ NO I2S keys. An absent file yields defaults (volume 70, no selection).
 """
 
 import json
+import os
 from pathlib import Path
+
+import pytest
 
 from sunflower_radio.settings import Settings, load_settings, save_settings
 from sunflower_radio.state import Selection
@@ -51,3 +54,33 @@ def test_save_leaves_no_temp_file(tmp_path: Path) -> None:
     path = tmp_path / "settings.json"
     save_settings(Settings(volume=30), path)
     assert [p.name for p in tmp_path.iterdir()] == ["settings.json"]
+
+
+@pytest.mark.parametrize("volume", [None, "70", 1.5, True, -1, 101])
+def test_invalid_volume_falls_back_to_default(tmp_path: Path, volume: object) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"volume": volume, "station": {"srvid": 7, "label": "X"}}))
+    assert load_settings(path) == Settings(volume=70, selection=Selection(srvid=7, label="X"))
+
+
+def test_save_flushes_to_disk_before_replacing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without an fsync a power cut after the rename can leave an empty file.
+    path = tmp_path / "settings.json"
+    calls: list[str] = []
+    real_fsync, real_replace = os.fsync, os.replace
+
+    def fsync(fd: int) -> None:
+        calls.append("fsync")
+        real_fsync(fd)
+
+    def replace(src: Path, dst: Path) -> None:
+        calls.append("replace")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "replace", replace)
+    save_settings(Settings(volume=30), path)
+    assert calls[:2] == ["fsync", "replace"]
+    assert load_settings(path).volume == 30

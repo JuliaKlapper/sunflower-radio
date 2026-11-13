@@ -35,9 +35,8 @@ from sunflower_radio.settings import (
     DEFAULT_SETTINGS_PATH,
     Settings,
     load_settings,
-    save_settings,
 )
-from sunflower_radio.state import RadioState, Selection
+from sunflower_radio.state import RadioState
 from sunflower_radio.stations import parse_stations
 
 # The stable symlink confirmed in Phase 1 (→ radio_cli_v3.2.1); a single
@@ -101,12 +100,10 @@ async def _startup(state: RadioState, cli: RadioCli, settings: Settings) -> None
         await cli.tune(station.compid, station.srvid, station.tune_idx)
 
 
-async def _shutdown(state: RadioState, cli: RadioCli, settings_path: Path) -> None:
+async def _shutdown(dispatcher: Dispatcher, cli: RadioCli) -> None:
     """Persist the current selection + volume, then silence the board."""
-    station = state.current_station
-    selection = None if station is None else Selection(srvid=station.srvid, label=station.name)
-    logger.info("shutting down: saving settings to %s and stopping board", settings_path)
-    save_settings(Settings(volume=state.volume, selection=selection), settings_path)
+    logger.info("shutting down: saving settings and stopping board")
+    dispatcher.save_settings()
     await cli.shutdown()
 
 
@@ -120,7 +117,11 @@ async def main() -> None:
 
     broadcaster = Broadcaster()
     dispatcher = Dispatcher(
-        state=state, radio_cli=cli, broadcaster=broadcaster, settings_path=DEFAULT_SETTINGS_PATH
+        state=state,
+        radio_cli=cli,
+        broadcaster=broadcaster,
+        settings_path=DEFAULT_SETTINGS_PATH,
+        restored=settings,
     )
     app = create_app(
         state=state,
@@ -142,7 +143,7 @@ async def main() -> None:
     finally:
         rotary.cancel()
         poll.cancel()
-        await _shutdown(state, cli, DEFAULT_SETTINGS_PATH)
+        await _shutdown(dispatcher, cli)
 
 
 if __name__ == "__main__":

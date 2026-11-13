@@ -146,6 +146,26 @@ describe('NowPlayingCard', () => {
     );
   });
 
+  it('a station change drops the held track', async () => {
+    const a = deferred<TrackInfo | null>();
+    lookupTrack.mockReturnValueOnce(a.promise).mockResolvedValueOnce(null);
+    const { rerender } = render(<Harness text="Arcade Fire - Everything Now" stationId={0} />);
+    await act(async () => {
+      a.resolve(TRACK);
+      await a.promise;
+    });
+    expect(screen.getByTestId('now-playing').querySelector('img')).not.toBeNull();
+
+    await act(async () => {
+      rerender(<Harness text="radioWissen – Die Geschichte der Glühbirne" stationId={1} />);
+    });
+
+    const card = screen.getByTestId('now-playing');
+    expect(card).toHaveTextContent('radioWissen');
+    expect(card).not.toHaveTextContent('Arcade Fire');
+    expect(card.querySelector('img')).toBeNull();
+  });
+
   it('no text without a separator → no lookup call', () => {
     render(<Harness text="Nachrichten" />);
     expect(lookupTrack).not.toHaveBeenCalled();

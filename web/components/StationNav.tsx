@@ -57,7 +57,7 @@ export function StationNav({ stations, selectedId, onSelect, disabled = false }:
         <Chevron direction="left" />
       </button>
       <span className="station-position" data-testid="station-position">
-        {index >= 0 ? pad(index + 1) : '—'} / {count === 0 ? '0' : pad(count)}
+        {index >= 0 ? pad(stations[index].id) : '—'} / {count === 0 ? '0' : pad(count)}
       </span>
       <button
         type="button"

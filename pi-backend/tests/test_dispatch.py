@@ -288,6 +288,29 @@ async def test_scan_clears_recent_texts() -> None:
     dispatcher, _ = await _dispatcher_with_two_texts()
     snap = await dispatcher.scan()
     assert snap["recentTexts"] == []
+    # The stub's scan finds no stations, so nothing is tuned: the old text must go too.
+    assert snap["station"] is None
+    assert snap["stationText"] is None
+
+
+async def test_failed_scan_keeps_recent_texts() -> None:
+    class FailingScanCli(StubCli):
+        async def scan(self) -> dict[str, Any]:
+            raise RuntimeError("board error")
+
+    state = make_state()
+    broadcaster = Broadcaster()
+    broadcaster.subscribe()
+    dispatcher = Dispatcher(
+        state=state, radio_cli=FailingScanCli(text_sequence=["A", "B"]), broadcaster=broadcaster
+    )
+    await dispatcher.poll_once(text_due=True)
+    await dispatcher.poll_once(text_due=True)
+    with pytest.raises(RuntimeError):
+        await dispatcher.scan()
+    snap = state.snapshot()
+    assert [r["text"] for r in snap["recentTexts"]] == ["A"]
+    assert snap["stationText"] == "B"
 
 
 async def test_poll_refreshes_text_on_beat() -> None:

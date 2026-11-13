@@ -77,7 +77,8 @@ class RadioState:
 
         None (an empty read) keeps the last text until it is `_TEXT_GRACE` old,
         then clears it; the history is left alone. A text already in the history
-        moves to the front keeping its first-seen time; a new one is added with `at`.
+        (e.g. a rotating station slogan) moves to the front with the new `at`, so
+        the list stays in time order.
         """
         if text is None:
             seen = self._text_seen_at
@@ -86,10 +87,8 @@ class RadioState:
             return
         self.station_text = text
         self._text_seen_at = at
-        existing = next((e for e in self._recent if e.text == text), None)
-        if existing is not None:
-            self._recent.remove(existing)
-        self._recent.insert(0, existing or RecentText(text, at))
+        self._recent = [e for e in self._recent if e.text != text]
+        self._recent.insert(0, RecentText(text, at))
         del self._recent[_RECENT_KEPT:]
 
     def clear_recent_texts(self) -> None:

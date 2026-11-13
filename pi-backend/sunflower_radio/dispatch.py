@@ -165,7 +165,6 @@ class Dispatcher:
         if self._scanning:
             raise RadioBusy("scan already in progress")
         self._scanning = True
-        self._state.clear_recent_texts()
         try:
             logger.info("scan starting — full ensemble rescan (~30s, audio drops)")
             previous = self._state.current_station
@@ -174,6 +173,9 @@ class Dispatcher:
             )
             async with self._board_lock:
                 dabinfo = await self._cli.scan()
+            # Only a scan that succeeded makes the old text and history stale.
+            self._state.station_text = None
+            self._state.clear_recent_texts()
             self._state.stations = parse_stations(dabinfo)
             self._log_scan_summary(dabinfo)
             self._state.reconcile(selection)

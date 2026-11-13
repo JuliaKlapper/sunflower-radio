@@ -128,14 +128,14 @@ def test_recent_texts_exclude_current_and_are_newest_first() -> None:
     assert [r["text"] for r in state.snapshot()["recentTexts"]] == ["B", "A"]
 
 
-def test_recent_text_reappearing_moves_to_top_keeping_first_seen() -> None:
+def test_recent_text_reappearing_moves_to_top_with_its_latest_time() -> None:
     state = RadioState(stations=make_stations())
     for i, t in enumerate(["Song", "Slogan", "Song", "Slogan", "Next"]):
         state.set_station_text(t, at(i))
     recent = state.snapshot()["recentTexts"]
     assert [r["text"] for r in recent] == ["Slogan", "Song"]
-    assert recent[0]["at"] == at(1).isoformat(timespec="seconds")
-    assert recent[1]["at"] == at(0).isoformat(timespec="seconds")
+    assert recent[0]["at"] == at(3).isoformat(timespec="seconds")
+    assert recent[1]["at"] == at(2).isoformat(timespec="seconds")
 
 
 def test_recent_texts_cap_at_five_and_ignore_none() -> None:

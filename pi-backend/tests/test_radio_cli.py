@@ -41,6 +41,11 @@ def test_parse_station_text_decodes_a_bare_ebu_byte() -> None:
     assert _parse_station_text(b"Gr\x97nemeyer\n") == "Grönemeyer"
 
 
+def test_parse_station_text_decodes_d_with_stroke() -> None:
+    # Table C.1: 0xCE is capital D with stroke (U+0110), partner of 0xDE (U+0111).
+    assert _parse_station_text(b"\xceor\xdee\n") == "\u0110or\u0111e"
+
+
 def test_parse_station_text_returns_none_for_a_banner_only_payload() -> None:
     # ~1-in-3 `-D` reads return only the preamble; that must resolve to "no text"
     # (hide the line), NOT the naive "take the last line" (which is the banner).

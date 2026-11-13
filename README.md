@@ -151,26 +151,28 @@ through the stations and show `NN / total`.
 **Station list**
 
 Next to the dial (below it on a narrow screen), a scrollable list shows every
-scanned station in positional order with its station number, 5 signal bars,
-the numeric FIC (0-100), and a secondary `rssi` reading. These are the
-scan-time values. Marginal stations (FIC below 50) are greyed but stay fully
+scanned station in positional order with its station number and signal bars.
+Hover a row to see its FIC (0-100) and `rssi` numbers in a tooltip. These are
+the scan-time values. Marginal stations (FIC below 50) are greyed but stay fully
 legible; nothing is hidden, sorted, or auto-skipped. Tapping a row tunes it
 immediately. The Rescan button sits in the list header.
 
 **Live signal + now-playing**
 
 Under the dial, the now-playing card shows the text the station is
-broadcasting. Reception is shown as 5 signal bars, the numeric FIC (0-100), a
-secondary `rssi` readout, and a small sparkline of the last readings. It
+broadcasting. Below it, reception is shown as `Signal NN` (the FIC, 0-100)
+with a small sparkline of the recent readings; hover it to see the `rssi`. It
 refreshes about every 4 seconds while at least one browser is connected. The
 live read only runs while someone is watching; every tune is logged with its
 FIC/rssi even with no browser open, so the road story is in `tools/logs`
 regardless.
 
 When the text looks like a song ("Artist - Title"), the card tries to find the
-cover art, album, year and a short artist bio. It also offers a "listen
-again" link that searches ARD Sounds (German public stations), ORF Sound
-(Austrian stations), or otherwise runs a DuckDuckGo web search.
+cover art, album, year and a short artist bio. When no song is found (a show
+or any other text), the card shows the text plainly with a "listen again"
+link that searches ARD Sounds (German public stations), ORF Sound (Austrian
+stations), or otherwise runs a DuckDuckGo web search. Songs do not get this
+link.
 
 These lookups go from your browser directly to iTunes Search and English
 Wikipedia. Nothing goes through the Pi. Without internet access the card just
@@ -194,7 +196,7 @@ All endpoints are unversioned under `/api`:
 
 | Method | Path            | Description                              |
 |--------|-----------------|------------------------------------------|
-| GET    | `/api/state`    | Current `{volume, station, advisory, signal, stationText}` |
+| GET    | `/api/state`    | Current `{volume, station, advisory, signal, stationText, recentTexts}` |
 | GET    | `/api/stations` | Station list `[{id, name, quality:{fic,rssi,valid}}]` |
 | GET    | `/api/events`   | SSE stream of `state` events             |
 | POST   | `/api/volume`   | `{volume: 0–100}` — set volume           |

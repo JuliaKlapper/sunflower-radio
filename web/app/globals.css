@@ -261,34 +261,161 @@ button:disabled {
   color: var(--muted);
 }
 
-/* --------------------------------------------------------------- stepper */
+/* ----------------------------------------------------------- back / next */
 
-.stepper {
+.station-nav {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
+  justify-content: center;
+  gap: 28px;
 }
 
-.stepper-btn {
-  width: 3rem;
-  height: 3rem;
+.station-nav-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border-radius: 50%;
   border: 1px solid var(--border);
   background: var(--bg-raised);
   color: var(--accent);
-  font-size: 1.1rem;
 }
 
-.stepper-btn:not(:disabled):active {
+.station-nav-btn:not(:disabled):active {
   transform: scale(0.94);
 }
 
-.stepper-name {
-  flex: 1;
+.station-position {
+  min-width: 4.5rem;
   text-align: center;
-  font-size: 1.1rem;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  color: rgba(255, 255, 255, 0.45);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ----------------------------------------------------------- now playing */
+
+.now-playing {
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+
+.np-row {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.np-cover,
+.np-tile {
+  flex: none;
+  border-radius: 12px;
+}
+
+.np-cover {
+  width: 76px;
+  height: 76px;
+  object-fit: cover;
+  background: var(--bg-raised);
+}
+
+.np-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.np-text {
+  min-width: 0;
+}
+
+.np-title {
+  font-size: 16px;
   font-weight: 600;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.np-artist {
+  margin-top: 3px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.np-album {
+  margin-top: 2px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.np-bio {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.np-bio-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.7);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.np-bio-link {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 10px;
+  letter-spacing: 0.5px;
+  color: rgba(255, 255, 255, 0.45);
+  text-decoration: none;
+}
+
+.np-bio-link:hover {
+  color: var(--fg);
+}
+
+.np-label {
+  margin-bottom: 8px;
+  font-size: 10px;
+  letter-spacing: 2px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.np-primary {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.np-secondary {
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.np-listen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg);
+  text-decoration: none;
 }
 
 /* ---------------------------------------------------------------- volume */
@@ -411,15 +538,7 @@ button:disabled {
   background: var(--accent);
 }
 
-/* ------------------------------------------------- live gauge / now-playing */
-
-.now-playing {
-  margin: 0;
-  text-align: center;
-  font-size: 0.95rem;
-  color: var(--fg);
-  overflow-wrap: anywhere;
-}
+/* ------------------------------------------------------------ live gauge */
 
 .signal-gauge {
   display: flex;

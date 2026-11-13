@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { ApiRequestError, getStations, scan, setStation, setVolume } from '@/lib/api';
 import { useStateStream } from '@/lib/useStateStream';
+import { useNowPlaying } from '@/lib/useNowPlaying';
 import type { Station } from '@/lib/types';
 import { stationHue } from '@/lib/colors';
 import { PetalDial } from '@/components/PetalDial';
-import { StationStepper } from '@/components/StationStepper';
+import { StationNav } from '@/components/StationNav';
+import { NowPlayingCard } from '@/components/NowPlayingCard';
 import { VolumeSlider } from '@/components/VolumeSlider';
 import { RescanButton } from '@/components/RescanButton';
 import { ScanningOverlay } from '@/components/ScanningOverlay';
@@ -34,7 +36,9 @@ export default function Home() {
   const selectedId = state?.station?.id ?? null;
   const volume = state?.volume ?? 0;
   const selectedIndex = stations.findIndex((s) => s.id === selectedId);
-  const hue = stationHue(Math.max(selectedIndex, 0), stations.length);
+  const colorIndex = Math.max(selectedIndex, 0);
+  const hue = stationHue(colorIndex, stations.length);
+  const nowPlaying = useNowPlaying(state?.stationText ?? null, selectedId);
 
   const report = (err: unknown) => {
     setError(err instanceof ApiRequestError ? err.message : 'Request failed');
@@ -86,20 +90,21 @@ export default function Home() {
             disabled={scanning}
           />
 
-          {state?.stationText ? (
-            <p className="now-playing" data-testid="now-playing">
-              ♪ {state.stationText}
-            </p>
-          ) : null}
-
-          <SignalGauge signal={state?.signal ?? null} />
-
-          <StationStepper
+          <StationNav
             stations={stations}
             selectedId={selectedId}
             onSelect={handleSelect}
             disabled={scanning}
           />
+
+          <NowPlayingCard
+            display={nowPlaying}
+            stationName={state?.station?.name ?? ''}
+            stationIndex={colorIndex}
+            stationCount={stations.length}
+          />
+
+          <SignalGauge signal={state?.signal ?? null} />
 
           <VolumeSlider volume={volume} onCommit={handleVolume} disabled={scanning} />
         </section>

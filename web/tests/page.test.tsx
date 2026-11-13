@@ -17,6 +17,8 @@ const { api, streamRef } = vi.hoisted(() => ({
 
 vi.mock('@/lib/api', () => api);
 vi.mock('@/lib/useStateStream', () => ({ useStateStream: () => streamRef.current }));
+// The browser-side cover lookup is offline in tests: always "not found".
+vi.mock('@/lib/lookup', () => ({ lookupTrack: vi.fn().mockResolvedValue(null) }));
 
 import Home from '@/app/page';
 
@@ -104,7 +106,7 @@ describe('Home', () => {
     expect(screen.getByTestId('volume-value')).toHaveTextContent('62%');
   });
 
-  it('renders the station list alongside the circle/stepper', async () => {
+  it('renders the station list alongside the dial and back/next nav', async () => {
     streamRef.current = {
       state: {
         volume: 30,
@@ -134,7 +136,7 @@ describe('Home', () => {
     };
     render(<Home />);
     expect(await screen.findByTestId('signal-gauge')).toHaveTextContent('FIC 63');
-    expect(screen.getByTestId('now-playing')).toHaveTextContent('Blinding Lights');
+    expect(await screen.findByTestId('now-playing')).toHaveTextContent('Blinding Lights');
   });
 
   it('hides the now-playing line when stationText is empty', async () => {

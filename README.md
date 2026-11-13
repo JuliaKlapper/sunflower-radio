@@ -13,6 +13,17 @@ Server-Sent Events.
 > Bernhard Bablok and remains licensed under the **GPL-3.0** (see `LICENSE`).
 
 
+Quick Start
+-----------
+
+1. Attach the DAB board and wire the rotary encoder (see [Hardware Setup](#hardware-setup)).
+2. Install uGreen's `radio_cli` to `/usr/local/sbin/radio_cli` and check it plays.
+3. On the Pi: clone this repo, download the pre-built web UI, run `sudo tools/install`
+   (see [Software Setup](#software-setup)).
+4. Reboot once, so the rotary knob is activated.
+5. Open `http://<your-pi-hostname>.local` in a browser on the same network.
+
+
 Hardware Requirements
 ---------------------
 
@@ -47,28 +58,46 @@ follow uGreen's guide to configure the board. Verify it works:
 
     radio_cli -b D -o 0    # boot the board, use analogue output
 
-**2. Run an initial scan**
+**2. Run an initial scan (optional)**
 
     radio_cli -b D -u
     cp ensemblescan__.json /root/stations.json
 
 This writes the station list to `/root/stations.json`. The service loads this
-file on startup and reloads it on demand via the Rescan button in the UI.
+file on startup and reloads it on demand via the Rescan button in the UI. You
+can skip this step: without a station list the UI shows "No stations found" and
+the Rescan button runs the first scan.
 
-**3. Clone and install**
+**3. Clone and get the web UI**
 
     git clone https://github.com/JuliaKlapper/sunflower-radio.git
     cd sunflower-radio
+    curl -fL https://github.com/JuliaKlapper/sunflower-radio/releases/latest/download/web-out.tar.gz \
+      | tar -xz -C web    # creates web/out/
+
+The built UI (`web/out/`) is not part of the git repo; it is attached to each
+[release](https://github.com/JuliaKlapper/sunflower-radio/releases). Alternatively,
+build it yourself on a computer with Node.js 20+ and copy `web/out/` to the Pi
+(building on a Pi Zero is slow and may run out of memory):
+
+    npm --prefix web ci
+    npm --prefix web run build
+
+**4. Install**
+
     sudo tools/install
 
 `tools/install` will:
 
 - Create a venv at `/opt/sunflower-radio/venv` and install Python deps
-- Deploy `pi-backend/sunflower_radio/` and the pre-built `web/out/` UI
+- Deploy `pi-backend/sunflower_radio/` and the built `web/out/` UI
 - Add the rotary-encoder overlay to `/boot/firmware/config.txt`
 - Enable and start `sunflower-radio.service` (replaces the legacy `dabboard.service`)
 
-A reboot is not required; the service starts immediately.
+The web UI works right away. **Reboot once after the first install** so the
+rotary-encoder overlay is loaded and the knob works:
+
+    sudo reboot
 
 The helper scripts (`tools/deploy`, `restart`, `logs`, `smoke`) reach the Pi
 via `pi@raspberrypi.local` by default. To use your own SSH target, copy the
@@ -106,7 +135,8 @@ Open the radio at its stable mDNS address on any network the Pi is on
 
     http://raspberrypi.local
 
-(or `http://<pi-hostname-or-ip>/` if mDNS is unavailable on your device). The
+Replace `raspberrypi` with your Pi's hostname (run `hostname` on the Pi to see
+it), or use `http://<pi-ip>/` if mDNS is unavailable on your device. The
 sunflower dial, stepper, and volume slider all update live via SSE — changes
 from the knob or another browser are reflected immediately on every client. For the WiFi
 fallback + stable-address setup, run `sudo tools/network-setup` on the Pi.

@@ -88,6 +88,8 @@ class Dispatcher:
         # Set on every tune so the next poll tick refreshes now-playing text
         # promptly (off its slower beat), decoupled from the flaky `-D` read.
         self._text_dirty = False
+        # The previous raw text read, so an empty spell is logged once, not per read.
+        self._last_text_read: str | None = None
         # Debounced degrade-WARN state: when the live FIC first
         # dropped below the threshold, the FIC it dropped from, and whether this
         # episode has already been warned about.
@@ -230,14 +232,27 @@ class Dispatcher:
             "valid": valid,
         }
 
+    def _log_text_read(self, text: str | None, before: str | None) -> None:
+        """Log what the station sent, on change only, to debug a stale now-playing card."""
+        after = self._state.station_text
+        if text is not None:
+            if text != before:
+                logger.info("text → %s", text)
+        elif before is not None and after is None:
+            logger.info("text cleared — empty past the grace period")
+        elif after is not None and self._last_text_read is not None:
+            logger.info("text read empty — keeping last text (grace)")
+        self._last_text_read = text
+
     async def poll_once(self, text_due: bool) -> None:
-        """One live-signal poll tick: subscriber-gated, lock-serialized, no logging.
+        """One live-signal poll tick: subscriber-gated, lock-serialized.
 
         Skips entirely when no client is watching (gate-per-tick) or a
         scan is rebooting the board. Otherwise reads the live signal (and, on the
         text beat or right after a tune, the now-playing text) under the board
         lock, runs the debounced degrade check, and broadcasts. Routine polls are
-        deliberately NOT logged (noise + SD-card wear).
+        deliberately NOT logged (noise + SD-card wear); only a
+        now-playing text *change* is.
         """
         if self._broadcaster is None or self._broadcaster.subscriber_count == 0:
             return
@@ -248,7 +263,10 @@ class Dispatcher:
             signal = self._signal_from_digrad(await self._cli.digrad_status())
             self._state.signal = signal
             if text_due or self._text_dirty:
-                self._state.set_station_text(await self._cli.station_text(), self._wall_clock())
+                text = await self._cli.station_text()
+                before = self._state.station_text
+                self._state.set_station_text(text, self._wall_clock())
+                self._log_text_read(text, before)
                 self._text_dirty = False
         if station is not None:
             self._check_degrade(station.name, signal["fic"])

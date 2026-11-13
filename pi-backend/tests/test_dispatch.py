@@ -348,6 +348,33 @@ async def test_tune_logs_signal_headless(caplog: pytest.LogCaptureFixture) -> No
     assert "tune → #0 BR Klassik · FIC 63 rssi 50 valid=1" in caplog.text
 
 
+async def test_poll_logs_text_changes_only(caplog: pytest.LogCaptureFixture) -> None:
+    state = make_state()
+    reads = ["A", "A", None, None, "B", None, None, None, None]
+    cli = StubCli(text_sequence=reads)
+    broadcaster = Broadcaster()
+    broadcaster.subscribe()
+    ticks = iter(range(100))
+    t0 = datetime(2026, 11, 13, 14, 5, tzinfo=UTC)
+    dispatcher = Dispatcher(
+        state=state,
+        radio_cli=cli,
+        broadcaster=broadcaster,
+        wall_clock=lambda: t0 + timedelta(minutes=next(ticks)),
+    )
+    with caplog.at_level("INFO", logger="sunflower_radio"):
+        for _ in reads:
+            await dispatcher.poll_once(text_due=True)
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("text")]
+    assert lines == [
+        "text → A",
+        "text read empty — keeping last text (grace)",
+        "text → B",
+        "text read empty — keeping last text (grace)",
+        "text cleared — empty past the grace period",
+    ]
+
+
 async def test_degrade_warn_debounced(caplog: pytest.LogCaptureFixture) -> None:
     state = make_state()
     # fic: healthy, brief dip, recover, then a sustained drop past the debounce.

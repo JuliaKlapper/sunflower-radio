@@ -37,22 +37,6 @@ function router(itunesBody: unknown, wikiOk = true, searchBody: unknown = wikiSe
   }) as unknown as typeof fetch;
 }
 
-// Node's own (empty) `localStorage` global shadows jsdom's, so tests that look at
-// persistence install an in-memory one: data keys enumerable, methods not.
-function memoryStorage(): Storage {
-  const store: Record<string, string> = {};
-  Object.defineProperties(store, {
-    getItem: { value: (k: string) => (k in store ? store[k] : null) },
-    setItem: { value: (k: string, v: string) => (store[k] = String(v)) },
-    removeItem: { value: (k: string) => delete store[k] },
-  });
-  vi.stubGlobal('localStorage', store);
-  return store as unknown as Storage;
-}
-
-const storedKeys = (storage: Storage) =>
-  Object.keys(storage).filter((k) => k.startsWith('sunflower:lookup:v1:'));
-
 beforeEach(() => clearLookupCache());
 afterEach(() => {
   clearLookupCache();
@@ -100,34 +84,16 @@ describe('lookupTrack', () => {
     expect(info?.bio).toBeNull();
   });
 
-  it('does not persist a track whose bio lookup failed (Wikipedia 5xx)', async () => {
-    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.startsWith('https://itunes.apple.com/')) {
-        return Response.json(itunes('Muse', 'Uprising'));
-      }
-      return new Response('busy', { status: 503 });
-    }) as unknown as typeof fetch;
-    const storage = memoryStorage();
-    const info = await lookupTrack('Muse', 'Uprising', { fetchFn });
-    expect(info?.title).toBe('Uprising');
-    expect(info?.bio).toBeNull();
-    expect(storedKeys(storage)).toEqual([]);
-  });
-
-  it('does not persist a track when Wikipedia rejects', async () => {
-    const storage = memoryStorage();
-    const info = await lookupTrack('Muse', 'Uprising', {
-      fetchFn: router(itunes('Muse', 'Uprising'), false),
+  it('keeps results in memory only, never in localStorage', async () => {
+    const touched = vi.fn(() => {
+      throw new Error('storage must not be used');
     });
-    expect(info?.bio).toBeNull();
-    expect(storedKeys(storage)).toEqual([]);
-  });
-
-  it('persists a found track', async () => {
-    const storage = memoryStorage();
-    await lookupTrack('Muse', 'Uprising', { fetchFn: router(itunes('Muse', 'Uprising')) });
-    expect(storedKeys(storage)).toHaveLength(1);
+    vi.stubGlobal('localStorage', { getItem: touched, setItem: touched, removeItem: touched });
+    const fetchFn = router(itunes('Muse', 'Uprising'));
+    await lookupTrack('Muse', 'Uprising', { fetchFn });
+    const again = await lookupTrack('Muse', 'Uprising', { fetchFn });
+    expect(again?.title).toBe('Uprising');
+    expect(touched).not.toHaveBeenCalled();
   });
 
   it('rejects a Wikipedia title that only starts with the artist name', async () => {
@@ -169,11 +135,9 @@ describe('lookupTrack', () => {
         ? Promise.resolve(Response.json(itunes('Muse', 'Uprising')))
         : new Promise<Response>(() => {}),
     ) as unknown as typeof fetch;
-    const storage = memoryStorage();
     const info = await lookupTrack('Muse', 'Uprising', { fetchFn, timeoutMs: 20 });
     expect(info?.title).toBe('Uprising');
     expect(info?.bio).toBeNull();
-    expect(storedKeys(storage)).toEqual([]);
   });
 
   it('rejects a song whose title only starts like the radio title', async () => {
@@ -204,17 +168,6 @@ describe('lookupTrack', () => {
     expect(
       vi.mocked(fetchFn).mock.calls.filter(([u]) => String(u).includes('itunes')),
     ).toHaveLength(1);
-  });
-
-  it('survives localStorage throwing', async () => {
-    const blocked = () => {
-      throw new Error('blocked');
-    };
-    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, removeItem: blocked });
-    const info = await lookupTrack('Muse', 'Uprising', {
-      fetchFn: router(itunes('Muse', 'Uprising')),
-    });
-    expect(info?.title).toBe('Uprising');
   });
 
   it('does not look up empty text', async () => {

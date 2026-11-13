@@ -22,35 +22,11 @@ interface ItunesResult {
   artworkUrl100?: string;
 }
 
-const STORAGE_PREFIX = 'sunflower:lookup:v1:';
+// Per page visit only: a reload starts empty and looks the current song up again.
 const memory = new Map<string, TrackInfo | null>();
-
-function readStored(key: string): TrackInfo | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_PREFIX + key);
-    return raw ? (JSON.parse(raw) as TrackInfo) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeStored(key: string, info: TrackInfo): void {
-  try {
-    localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(info));
-  } catch {
-    // storage unavailable or full: memory cache still works
-  }
-}
 
 export function clearLookupCache(): void {
   memory.clear();
-  try {
-    for (const k of Object.keys(localStorage)) {
-      if (k.startsWith(STORAGE_PREFIX)) localStorage.removeItem(k);
-    }
-  } catch {
-    // ignore
-  }
 }
 
 async function getJson(fetchFn: typeof fetch, url: string, signal: AbortSignal): Promise<unknown> {
@@ -59,13 +35,11 @@ async function getJson(fetchFn: typeof fetch, url: string, signal: AbortSignal):
   return res.json();
 }
 
-// `failed` marks an HTTP/network error (as opposed to "no article"), so the
-// track is kept in memory only and a later visit can try the bio again.
 async function findBio(
   fetchFn: typeof fetch,
   artist: string,
   signal: AbortSignal,
-): Promise<{ bio: TrackInfo['bio']; failed: boolean }> {
+): Promise<TrackInfo['bio']> {
   try {
     const search = (await getJson(
       fetchFn,
@@ -76,19 +50,17 @@ async function findBio(
     const hit = (search.query?.search ?? []).find(
       (r) => !/discography/i.test(r.title) && normalize(r.title) === wanted,
     );
-    if (!hit) return { bio: null, failed: false };
+    if (!hit) return null;
     const summary = (await getJson(
       fetchFn,
       `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hit.title)}`,
       signal,
     )) as { type?: string; extract?: string; content_urls?: { desktop?: { page?: string } } };
     const url = summary.content_urls?.desktop?.page;
-    if (summary.type !== 'standard' || !summary.extract || !url) {
-      return { bio: null, failed: false };
-    }
-    return { bio: { text: summary.extract, url }, failed: false };
+    if (summary.type !== 'standard' || !summary.extract || !url) return null;
+    return { text: summary.extract, url };
   } catch {
-    return { bio: null, failed: true };
+    return null;
   }
 }
 
@@ -116,7 +88,7 @@ async function search(
   b: string,
   fetchFn: typeof fetch,
   timeoutMs: number,
-): Promise<{ info: TrackInfo | null; persist: boolean }> {
+): Promise<TrackInfo | null> {
   const data = (await withTimeout(timeoutMs, (signal) =>
     getJson(
       fetchFn,
@@ -129,20 +101,17 @@ async function search(
       (closeMatch(r.artistName, a) && titleMatch(r.trackName, b)) ||
       (closeMatch(r.artistName, b) && titleMatch(r.trackName, a)),
   );
-  if (!hit) return { info: null, persist: false };
-  const { bio, failed } = await withTimeout(timeoutMs, (signal) =>
+  if (!hit) return null;
+  const bio = await withTimeout(timeoutMs, (signal) =>
     findBio(fetchFn, hit.artistName, signal),
-  ).catch(() => ({ bio: null, failed: true }));
+  ).catch(() => null);
   return {
-    info: {
-      artist: hit.artistName,
-      title: hit.trackName,
-      album: hit.collectionName ?? null,
-      year: hit.releaseDate ? hit.releaseDate.slice(0, 4) : null,
-      coverUrl: hit.artworkUrl100 ? hit.artworkUrl100.replace('100x100bb', '300x300bb') : null,
-      bio,
-    },
-    persist: !failed,
+    artist: hit.artistName,
+    title: hit.trackName,
+    album: hit.collectionName ?? null,
+    year: hit.releaseDate ? hit.releaseDate.slice(0, 4) : null,
+    coverUrl: hit.artworkUrl100 ? hit.artworkUrl100.replace('100x100bb', '300x300bb') : null,
+    bio,
   };
 }
 
@@ -154,16 +123,10 @@ export async function lookupTrack(
   if (!normalize(a) || !normalize(b)) return null;
   const key = `${normalize(a)}|${normalize(b)}`;
   if (memory.has(key)) return memory.get(key) ?? null;
-  const stored = readStored(key);
-  if (stored) {
-    memory.set(key, stored);
-    return stored;
-  }
 
   try {
-    const { info, persist } = await search(a, b, opts.fetchFn ?? fetch, opts.timeoutMs ?? 3000);
+    const info = await search(a, b, opts.fetchFn ?? fetch, opts.timeoutMs ?? 3000);
     memory.set(key, info);
-    if (info && persist) writeStored(key, info);
     return info;
   } catch {
     return null;

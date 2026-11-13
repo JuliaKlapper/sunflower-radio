@@ -10,6 +10,7 @@
 }
 
 :root {
+  color-scheme: dark;
   --bg: #0d0c12;
   --bg-raised: rgba(255, 255, 255, 0.06);
   --fg: #fff;
@@ -827,5 +828,10 @@ button:disabled {
   .overlay-bar-fill {
     animation: none;
     opacity: 0.6;
+  }
+
+  .dial-ring,
+  .app {
+    transition: none;
   }
 }

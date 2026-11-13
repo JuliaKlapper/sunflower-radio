@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SignalSparkline } from '@/components/SignalSparkline';
 import { useSignalHistory } from '@/lib/useSignalHistory';
 import type { Quality } from '@/lib/types';
@@ -48,13 +48,32 @@ describe('SignalSparkline', () => {
 describe('useSignalHistory', () => {
   const q = (fic: number): Quality => ({ fic, rssi: 0, valid: true });
 
-  it('appends fic for each new signal object', () => {
+  it('appends each new fic value', () => {
     const { result, rerender } = renderHook(({ s }) => useSignalHistory(s, 1), {
       initialProps: { s: q(10) as Quality | null },
     });
     rerender({ s: q(20) });
     rerender({ s: q(30) });
     expect(result.current).toEqual([10, 20, 30]);
+  });
+
+  it('skips repeats of the same fic within 3 s (e.g. volume-only snapshots)', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const { result, rerender } = renderHook(({ s }) => useSignalHistory(s, 1), {
+      initialProps: { s: q(40) as Quality | null },
+    });
+    now.mockReturnValue(1_000_500);
+    rerender({ s: q(40) });
+    now.mockReturnValue(1_002_900);
+    rerender({ s: q(40) });
+    expect(result.current).toEqual([40]);
+    now.mockReturnValue(1_003_000);
+    rerender({ s: q(40) });
+    expect(result.current).toEqual([40, 40]);
+    now.mockReturnValue(1_003_100);
+    rerender({ s: q(41) });
+    expect(result.current).toEqual([40, 40, 41]);
+    now.mockRestore();
   });
 
   it('caps at max (default 20)', () => {

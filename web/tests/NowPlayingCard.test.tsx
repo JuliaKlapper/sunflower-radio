@@ -63,6 +63,26 @@ describe('NowPlayingCard', () => {
     expect(more).toHaveAttribute('rel', 'noreferrer');
   });
 
+  it('omits the Wikipedia link unless the bio url is https', () => {
+    for (const url of ['javascript:alert(1)', 'http://en.wikipedia.org/wiki/Arcade_Fire']) {
+      const { unmount } = render(
+        <NowPlayingCard
+          display={{
+            kind: 'music',
+            text: 'Arcade Fire - Everything Now',
+            track: { ...TRACK, bio: { text: 'Canadian indie rock band.', url } },
+          }}
+          stationName="FM4"
+          stationIndex={0}
+          stationCount={3}
+        />,
+      );
+      expect(screen.getByTestId('now-playing')).toHaveTextContent('Canadian indie rock band.');
+      expect(screen.queryByRole('link', { name: /Wikipedia · more/ })).toBeNull();
+      unmount();
+    }
+  });
+
   it('neutral display on Bayern 2 shows ON AIR, the two parts and an ARD Sounds link to /suche/radioWissen/', () => {
     render(
       <NowPlayingCard

@@ -15,13 +15,13 @@ export interface Station {
   quality?: Quality;
 }
 
-// Shape of `GET /api/state`, every command echo, and every SSE `state` event.
-// ISO 8601 with offset, seconds precision.
 export interface RecentText {
   text: string;
+  // When the text was first seen: ISO 8601 with offset, seconds precision.
   at: string;
 }
 
+// Shape of `GET /api/state`, every command echo, and every SSE `state` event.
 export interface RadioState {
   volume: number;
   station: Station | null;

@@ -70,9 +70,11 @@ export function NowPlayingCard({
         {track.bio ? (
           <div className="np-bio">
             <p className="np-bio-text">{track.bio.text}</p>
-            <a className="np-bio-link" href={track.bio.url} target="_blank" rel="noreferrer">
-              Wikipedia · more ›
-            </a>
+            {track.bio.url.startsWith('https://') ? (
+              <a className="np-bio-link" href={track.bio.url} target="_blank" rel="noreferrer">
+                Wikipedia · more ›
+              </a>
+            ) : null}
           </div>
         ) : null}
       </div>

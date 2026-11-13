@@ -5,7 +5,7 @@ import { ApiRequestError, getStations, scan, setStation, setVolume } from '@/lib
 import { useStateStream } from '@/lib/useStateStream';
 import type { Station } from '@/lib/types';
 import { stationHue } from '@/lib/colors';
-import { SunflowerCircle } from '@/components/SunflowerCircle';
+import { PetalDial } from '@/components/PetalDial';
 import { StationStepper } from '@/components/StationStepper';
 import { VolumeSlider } from '@/components/VolumeSlider';
 import { RescanButton } from '@/components/RescanButton';
@@ -79,7 +79,7 @@ export default function Home() {
 
       <div className="layout">
         <section className="player">
-          <SunflowerCircle
+          <PetalDial
             stations={stations}
             selectedId={selectedId}
             onSelect={handleSelect}

@@ -11,8 +11,6 @@
   --border: rgba(255, 255, 255, 0.08);
   --danger: #ff7a7a;
   --live: #6ee7a0;
-  --dot-light: 60%;
-  --dot-sat: 90%;
 }
 
 * {
@@ -155,49 +153,84 @@ button:disabled {
   }
 }
 
-/* ------------------------------------------------------------- sunflower */
+/* ------------------------------------------------------------------ dial */
 
-.sunflower {
+.dial {
   position: relative;
-  width: 100%;
-  aspect-ratio: 1;
-  max-width: 22rem;
+  width: 264px;
+  height: 264px;
+  max-width: 100%;
   margin: 0 auto;
 }
 
-.sunflower-ring {
+.dial-ring {
   position: absolute;
   inset: 0;
+  transition: transform 400ms ease;
 }
 
-.dot {
+/* Each petal is a 24x56 box whose base sits 92px from the dial centre; it
+   rotates about the dial centre (132px, 132px). */
+.petal {
   position: absolute;
-  width: 1.05rem;
-  height: 1.05rem;
+  left: 120px;
+  top: -16px;
+  width: 24px;
+  height: 56px;
   padding: 0;
   border: none;
-  border-radius: 50%;
-  transform: translate(-50%, -50%) scale(var(--dot-scale, 1));
-  background: hsl(var(--dot-hue, 60) var(--dot-sat) var(--dot-light));
-  transition:
-    transform 0.25s ease,
-    background-color 0.25s ease,
-    box-shadow 0.25s ease;
+  background: none;
+  cursor: pointer;
+  /* Rotated boxes overlap their neighbours: only the leaf shape takes pointer events. */
+  pointer-events: none;
+  transform-origin: 12px 148px;
+  transition: opacity 200ms ease;
 }
 
-.dot-selected {
-  background: var(--accent);
-  box-shadow: 0 0 0 0.18rem var(--accent-soft);
+.petal:disabled {
+  cursor: default;
 }
 
-.sunflower-center {
+.petal:not(:disabled):hover,
+.petal:focus-visible {
+  opacity: 1 !important;
+}
+
+.petal svg {
+  display: block;
+  overflow: visible;
+}
+
+.petal path {
+  cursor: pointer;
+}
+
+.petal:disabled path {
+  cursor: default;
+}
+
+.petal-tooltip {
   position: absolute;
-  inset: 28%;
+  transform: translate(-50%, -100%);
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(13, 12, 18, 0.92);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.dial-center {
+  position: absolute;
+  inset: 78px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem;
+  gap: 0.2rem;
   border-radius: 50%;
   background: var(--bg-raised);
   border: 1px solid var(--border);
@@ -205,20 +238,26 @@ button:disabled {
   padding: 0.5rem;
 }
 
-.station-number {
+.dial-number {
   font-size: 0.85rem;
   color: var(--muted);
   letter-spacing: 0.04em;
 }
 
-.station-name {
-  font-size: 1.05rem;
+.dial-name {
+  font-size: 19px;
   font-weight: 600;
   color: var(--accent);
   line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
-.station-name-empty {
+.dial-name-long {
+  font-size: 15px;
+}
+
+.dial-name-empty {
   color: var(--muted);
 }
 

@@ -68,3 +68,16 @@ test('a volume change in one client converges live, and a reconnect resyncs', as
   await ctxA.close();
   await ctxB.close();
 });
+
+test('hovering a petal shows its station name', async ({ page, request }) => {
+  const stations = (await (await request.get('/api/stations')).json()) as {
+    id: number;
+    name: string;
+  }[];
+  await page.goto('/');
+  await waitLive(page);
+  await page.hover('[data-testid="dot-1"]');
+  const tooltip = page.getByTestId('petal-tooltip');
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText(stations.find((s) => s.id === 1)!.name);
+});

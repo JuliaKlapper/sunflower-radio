@@ -48,8 +48,43 @@ beforeEach(() => {
 describe('Home', () => {
   it('renders the header and the pre-stream connecting status', async () => {
     render(<Home />);
-    expect(await screen.findByText('🌻 Sunflower')).toBeInTheDocument();
+    expect(await screen.findByText('Sunflower')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('🌻');
     expect(screen.getByTestId('connection')).toHaveTextContent('connecting');
+  });
+
+  it('sets --station-hue from the selected station', async () => {
+    streamRef.current = {
+      state: {
+        volume: 30,
+        station: { id: 1, name: 'Bravo' },
+        advisory: null,
+        signal: null,
+        stationText: null,
+      },
+      connected: true,
+    };
+    const { container } = render(<Home />);
+    await screen.findByTestId('station-row-1');
+    const main = container.querySelector('main') as HTMLElement;
+    expect(main.style.getPropertyValue('--station-hue')).toBe('120');
+  });
+
+  it('falls back to a finite hue when the selection is not in the list', async () => {
+    streamRef.current = {
+      state: {
+        volume: 30,
+        station: { id: 99, name: 'Ghost' },
+        advisory: null,
+        signal: null,
+        stationText: null,
+      },
+      connected: true,
+    };
+    const { container } = render(<Home />);
+    await screen.findByTestId('station-row-1');
+    const main = container.querySelector('main') as HTMLElement;
+    expect(main.style.getPropertyValue('--station-hue')).toBe('330');
   });
 
   it('renders the live station and volume from the stream', async () => {

@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { ApiRequestError, getStations, scan, setStation, setVolume } from '@/lib/api';
 import { useStateStream } from '@/lib/useStateStream';
 import type { Station } from '@/lib/types';
+import { stationHue } from '@/lib/colors';
 import { SunflowerCircle } from '@/components/SunflowerCircle';
 import { StationStepper } from '@/components/StationStepper';
 import { VolumeSlider } from '@/components/VolumeSlider';
@@ -32,6 +33,8 @@ export default function Home() {
 
   const selectedId = state?.station?.id ?? null;
   const volume = state?.volume ?? 0;
+  const selectedIndex = stations.findIndex((s) => s.id === selectedId);
+  const hue = stationHue(Math.max(selectedIndex, 0), stations.length);
 
   const report = (err: unknown) => {
     setError(err instanceof ApiRequestError ? err.message : 'Request failed');
@@ -63,9 +66,9 @@ export default function Home() {
   }, []);
 
   return (
-    <main className="panel">
-      <header className="panel-header">
-        <h1>🌻 Sunflower</h1>
+    <main className="app" style={{ '--station-hue': hue } as CSSProperties}>
+      <header className="app-header">
+        <h1 className="wordmark">Sunflower</h1>
         <span
           className={`status ${connected ? 'status-on' : 'status-off'}`}
           data-testid="connection"
@@ -74,50 +77,56 @@ export default function Home() {
         </span>
       </header>
 
-      <SunflowerCircle
-        stations={stations}
-        selectedId={selectedId}
-        onSelect={handleSelect}
-        disabled={scanning}
-      />
+      <div className="layout">
+        <section className="player">
+          <SunflowerCircle
+            stations={stations}
+            selectedId={selectedId}
+            onSelect={handleSelect}
+            disabled={scanning}
+          />
 
-      {state?.stationText ? (
-        <p className="now-playing" data-testid="now-playing">
-          ♪ {state.stationText}
-        </p>
-      ) : null}
+          {state?.stationText ? (
+            <p className="now-playing" data-testid="now-playing">
+              ♪ {state.stationText}
+            </p>
+          ) : null}
 
-      <SignalGauge signal={state?.signal ?? null} />
+          <SignalGauge signal={state?.signal ?? null} />
 
-      <StationStepper
-        stations={stations}
-        selectedId={selectedId}
-        onSelect={handleSelect}
-        disabled={scanning}
-      />
+          <StationStepper
+            stations={stations}
+            selectedId={selectedId}
+            onSelect={handleSelect}
+            disabled={scanning}
+          />
 
-      <VolumeSlider volume={volume} onCommit={handleVolume} disabled={scanning} />
+          <VolumeSlider volume={volume} onCommit={handleVolume} disabled={scanning} />
+        </section>
 
-      <StationList
-        stations={stations}
-        selectedId={selectedId}
-        onSelect={handleSelect}
-        disabled={scanning}
-      />
+        <section className="stations">
+          <StationList
+            stations={stations}
+            selectedId={selectedId}
+            onSelect={handleSelect}
+            disabled={scanning}
+          />
 
-      {state?.advisory ? (
-        <p className="advisory" data-testid="advisory">
-          {state.advisory}
-        </p>
-      ) : null}
-      {error ? (
-        <p className="error" data-testid="error">
-          {error}
-        </p>
-      ) : null}
+          {state?.advisory ? (
+            <p className="advisory" data-testid="advisory">
+              {state.advisory}
+            </p>
+          ) : null}
+          {error ? (
+            <p className="error" data-testid="error">
+              {error}
+            </p>
+          ) : null}
 
-      <div className="panel-footer">
-        <RescanButton onScan={handleScan} disabled={scanning} />
+          <div className="panel-footer">
+            <RescanButton onScan={handleScan} disabled={scanning} />
+          </div>
+        </section>
       </div>
 
       <ScanningOverlay visible={scanning} />

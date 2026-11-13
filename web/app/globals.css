@@ -1,35 +1,18 @@
-/* Sunflower theme: yellow/gold accents on a dark or light base. Honor
-   prefers-color-scheme only — no manual toggle. Single-screen control
-   panel: a sunflower dial, a stepper, a volume slider, and a Rescan. */
+/* Night-bloom theme: dark only, rainbow petals; no light theme, no toggle.
+   Each station's hue (--station-hue on .app) drives the ambient glow. */
 
 :root {
-  --bg: #faf8f0;
-  --bg-raised: #fff;
-  --fg: #1c1a14;
-  --accent: #c79100;
-  --accent-soft: #e9c84a;
-  --muted: #6b6553;
-  --border: #d8d2bf;
-  --danger: #9a2b18;
-  /* Dot palette lightness/saturation — tuned per scheme so the hue ramp
-     (green→red, encoding distance) stays legible on the base. */
-  --dot-light: 42%;
-  --dot-sat: 70%;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14130f;
-    --bg-raised: #1f1d16;
-    --fg: #f3e7b3;
-    --accent: #ffd83b;
-    --accent-soft: #b89a2e;
-    --muted: #9a9484;
-    --border: #322e22;
-    --danger: #ff7a5c;
-    --dot-light: 58%;
-    --dot-sat: 65%;
-  }
+  --bg: #0d0c12;
+  --bg-raised: rgba(255, 255, 255, 0.06);
+  --fg: #fff;
+  --accent: #fff;
+  --accent-soft: rgba(255, 255, 255, 0.5);
+  --muted: rgba(255, 255, 255, 0.55);
+  --border: rgba(255, 255, 255, 0.08);
+  --danger: #ff7a7a;
+  --live: #6ee7a0;
+  --dot-light: 60%;
+  --dot-sat: 90%;
 }
 
 * {
@@ -47,6 +30,7 @@ body {
     system-ui,
     -apple-system,
     BlinkMacSystemFont,
+    'Segoe UI',
     sans-serif;
 }
 
@@ -56,46 +40,119 @@ button {
   cursor: pointer;
 }
 
+button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
 
-/* ----------------------------------------------------------------- panel */
+/* ------------------------------------------------------------------ app */
 
-.panel {
+.app {
   position: relative;
   max-width: 30rem;
   margin: 0 auto;
   padding: 1.5rem 1.25rem 2rem;
+  --station-hue: 330;
+}
+
+.app::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 12%,
+    hsla(var(--station-hue), 95%, 55%, 0.35) 0%,
+    hsla(var(--station-hue), 95%, 55%, 0.1) 30%,
+    transparent 60%
+  );
+  transition: background 0.6s ease;
+}
+
+.app > * {
+  position: relative;
+  z-index: 1;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1.25rem;
+}
+
+.wordmark {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.status-on::before {
+  background: var(--live);
+}
+
+.layout {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.player,
+.stations {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
 }
 
-.panel-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+.card {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
 }
 
-.panel-header h1 {
-  margin: 0;
-  font-size: 1.5rem;
-  color: var(--accent);
-}
+@media (min-width: 768px) {
+  .app {
+    max-width: 62rem;
+  }
 
-.status {
-  font-size: 0.8rem;
-  letter-spacing: 0.03em;
-}
+  .layout {
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    align-items: start;
+    gap: 2rem;
+  }
 
-.status-on {
-  color: var(--accent);
-}
-
-.status-off {
-  color: var(--muted);
+  .stations {
+    height: calc(100vh - 6rem);
+    overflow-y: auto;
+  }
 }
 
 /* ------------------------------------------------------------- sunflower */
@@ -385,7 +442,7 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  background: rgba(13, 12, 18, 0.88);
   backdrop-filter: blur(2px);
 }
 

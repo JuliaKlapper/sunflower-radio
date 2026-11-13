@@ -456,13 +456,41 @@ async def test_station_change_is_saved_at_once(tmp_path: Path) -> None:
     assert load_settings(path) == Settings(volume=50, selection=Selection(200, "Bayern 3"))
 
 
-async def test_volume_change_is_saved_at_once(tmp_path: Path) -> None:
+async def test_volume_change_is_saved_once_the_knob_settles(tmp_path: Path) -> None:
     path = tmp_path / "settings.json"
-    dispatcher = Dispatcher(state=make_state(), radio_cli=StubCli(), settings_path=path)
+    dispatcher = Dispatcher(
+        state=make_state(), radio_cli=StubCli(), settings_path=path, save_delay=0.05
+    )
     await dispatcher.set_volume(30)
-    assert load_settings(path).volume == 30
     await dispatcher.handle(RotaryEvent(direction=1))  # knob starts in volume mode
+    assert not path.exists()  # no write per detent
+    await asyncio.sleep(0.1)
     assert load_settings(path).volume == 31
+
+
+async def test_save_settings_writes_a_pending_volume_now(tmp_path: Path) -> None:
+    # Shutdown flushes a volume change that is still waiting for the knob to settle.
+    path = tmp_path / "settings.json"
+    dispatcher = Dispatcher(
+        state=make_state(), radio_cli=StubCli(), settings_path=path, save_delay=60
+    )
+    await dispatcher.set_volume(30)
+    dispatcher.save_settings()
+    assert load_settings(path).volume == 30
+
+
+async def test_no_station_keeps_the_remembered_one(tmp_path: Path) -> None:
+    # A missing station cache or an empty rescan must not wipe the saved station.
+    path = tmp_path / "settings.json"
+    remembered = Settings(volume=50, selection=Selection(200, "Bayern 3"))
+    state = make_state()
+    state.stations = []
+    dispatcher = Dispatcher(
+        state=state, radio_cli=StubCli(), settings_path=path, restored=remembered
+    )
+    await dispatcher.set_volume(30)
+    dispatcher.save_settings()
+    assert load_settings(path) == Settings(volume=30, selection=Selection(200, "Bayern 3"))
 
 
 async def test_knob_tune_is_saved(tmp_path: Path) -> None:

@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 import type { Station } from '@/lib/types';
 import { stationColor } from '@/lib/colors';
 import { RescanButton } from './RescanButton';
+import { stationNumber } from '@/lib/stationNumber';
 import { SignalBars } from './SignalBars';
 
 interface StationListProps {
@@ -85,7 +86,7 @@ export function StationList({
               >
                 <path d="M0,0 Q5,-8 0,-18 Q-5,-8 0,0Z" fill={stationColor(i, count)} />
               </svg>
-              <span className="station-row-id">{String(station.id).padStart(2, '0')}</span>
+              <span className="station-row-id">{stationNumber(station.id)}</span>
               <span className="station-row-text">
                 <span className="station-row-name">{station.name}</span>
                 {isSelected && nowPlaying ? (

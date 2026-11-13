@@ -48,10 +48,11 @@ describe('StationList', () => {
     expect(screen.getByText(/Rescan/).closest('button')).toBeDisabled();
   });
 
-  it('shows a two-digit row number without a #', () => {
+  it('shows a two-digit row number counting from 01, without a #', () => {
     render(<StationList stations={STATIONS} selectedId={0} onSelect={vi.fn()} onScan={noop} />);
     const row = screen.getByTestId('station-row-0');
-    expect(row).toHaveTextContent('00');
+    expect(row).toHaveTextContent('01');
+    expect(row).not.toHaveTextContent('00');
     expect(row.textContent).not.toContain('#');
   });
 

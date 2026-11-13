@@ -3,6 +3,7 @@
 import { useRef, useState, type CSSProperties } from 'react';
 import type { Station } from '@/lib/types';
 import { stationColor } from '@/lib/colors';
+import { stationNumber } from '@/lib/stationNumber';
 
 interface PetalDialProps {
   stations: Station[];
@@ -20,8 +21,6 @@ const PETAL_BOX_H = 56;
 const NORMAL_LENGTH = 30;
 const SELECTED_LENGTH = 44;
 const SELECTED_HALF_WIDTH = 9;
-
-const pad = (id: number) => String(id).padStart(2, '0');
 
 function leafPath(w: number, h: number): string {
   return `M0,0 Q${w},${-h * 0.45} 0,${-h} Q${-w},${-h * 0.45} 0,0Z`;
@@ -132,14 +131,14 @@ export function PetalDial({ stations, selectedId, onSelect, disabled = false }: 
           data-testid="petal-tooltip"
           style={tooltipStyle}
         >
-          {pad(active.id)} {active.name}
+          {stationNumber(active.id)} {active.name}
         </div>
       ) : null}
 
       <div className="dial-center" data-testid="sunflower-center">
         {selected ? (
           <>
-            <span className="dial-number">{pad(selected.id)}</span>
+            <span className="dial-number">{stationNumber(selected.id)}</span>
             <span className={`dial-name${longName ? ' dial-name-long' : ''}`}>{selected.name}</span>
           </>
         ) : (

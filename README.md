@@ -145,7 +145,7 @@ The page uses a dark "night bloom" look. Each station is a petal in a round
 dial, coloured around the rainbow. The petal you are listening to is
 highlighted and the page glows in its colour. Hover a petal to see the
 station name, or tap it to tune. The station number in the middle of the dial
-is the station id, starting at 00. Back and next buttons under the dial step
+is the station number, starting at 01. Back and next buttons under the dial step
 through the stations and show `NN / total`.
 
 **Station list**

@@ -17,10 +17,10 @@ describe('PetalDial', () => {
     expect(onSelect).toHaveBeenCalledWith(2);
   });
 
-  it('shows the selected station in the centre as NN and Name', () => {
+  it('shows the selected station in the centre as NN (counting from 01) and Name', () => {
     render(<PetalDial stations={STATIONS} selectedId={1} onSelect={vi.fn()} />);
     const center = screen.getByTestId('sunflower-center');
-    expect(center).toHaveTextContent('01');
+    expect(center).toHaveTextContent('02');
     expect(center).toHaveTextContent('Bravo');
   });
 
@@ -44,7 +44,7 @@ describe('PetalDial', () => {
     render(<PetalDial stations={STATIONS} selectedId={0} onSelect={vi.fn()} />);
     expect(screen.queryByTestId('petal-tooltip')).toBeNull();
     fireEvent.pointerEnter(screen.getByTestId('dot-2'));
-    expect(screen.getByTestId('petal-tooltip')).toHaveTextContent('02 Charlie');
+    expect(screen.getByTestId('petal-tooltip')).toHaveTextContent('03 Charlie');
     fireEvent.pointerLeave(screen.getByTestId('dot-2'));
     expect(screen.queryByTestId('petal-tooltip')).toBeNull();
   });
@@ -52,7 +52,7 @@ describe('PetalDial', () => {
   it('focusing a petal shows the tooltip', () => {
     render(<PetalDial stations={STATIONS} selectedId={0} onSelect={vi.fn()} />);
     fireEvent.focus(screen.getByTestId('dot-1'));
-    expect(screen.getByTestId('petal-tooltip')).toHaveTextContent('01 Bravo');
+    expect(screen.getByTestId('petal-tooltip')).toHaveTextContent('02 Bravo');
     fireEvent.blur(screen.getByTestId('dot-1'));
     expect(screen.queryByTestId('petal-tooltip')).toBeNull();
   });

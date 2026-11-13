@@ -1,6 +1,7 @@
 'use client';
 
 import type { Station } from '@/lib/types';
+import { stationNumber } from '@/lib/stationNumber';
 
 interface StationNavProps {
   stations: Station[];
@@ -57,7 +58,7 @@ export function StationNav({ stations, selectedId, onSelect, disabled = false }:
         <Chevron direction="left" />
       </button>
       <span className="station-position" data-testid="station-position">
-        {index >= 0 ? pad(stations[index].id) : '—'} / {count === 0 ? '0' : pad(count)}
+        {index >= 0 ? stationNumber(stations[index].id) : '—'} / {count === 0 ? '0' : pad(count)}
       </span>
       <button
         type="button"

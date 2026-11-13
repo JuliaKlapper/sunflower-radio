@@ -11,11 +11,12 @@ import { PetalDial } from '@/components/PetalDial';
 import { StationNav } from '@/components/StationNav';
 import { NowPlayingCard } from '@/components/NowPlayingCard';
 import { VolumeSlider } from '@/components/VolumeSlider';
-import { RescanButton } from '@/components/RescanButton';
 import { ScanningOverlay } from '@/components/ScanningOverlay';
 import { StationList } from '@/components/StationList';
 import { SignalSparkline } from '@/components/SignalSparkline';
 import { EarlierList } from '@/components/EarlierList';
+
+const DEFAULT_HUE = 330;
 
 // The single-screen sunflower control panel. The SSE stream is the one
 // source of truth for the live state; the station *list* is fetched once and
@@ -39,7 +40,8 @@ export default function Home() {
   const volume = state?.volume ?? 0;
   const selectedIndex = stations.findIndex((s) => s.id === selectedId);
   const colorIndex = Math.max(selectedIndex, 0);
-  const hue = stationHue(colorIndex, stations.length);
+  // No stations or no selection yet: the default pink, not hue 0 (red).
+  const hue = selectedIndex >= 0 ? stationHue(selectedIndex, stations.length) : DEFAULT_HUE;
   const signalHistory = useSignalHistory(state?.signal ?? null, selectedId);
   const nowPlaying = useNowPlaying(state?.stationText ?? null, selectedId);
 
@@ -74,18 +76,29 @@ export default function Home() {
 
   return (
     <main className="app" style={{ '--station-hue': hue } as CSSProperties}>
-      <header className="app-header">
-        <h1 className="wordmark">Sunflower</h1>
-        <span
-          className={`status ${connected ? 'status-on' : 'status-off'}`}
-          data-testid="connection"
-        >
-          {connected ? 'live' : 'connecting…'}
-        </span>
-      </header>
-
       <div className="layout">
         <section className="player">
+          <header className="app-header">
+            <h1 className="wordmark">Sunflower</h1>
+            <span
+              className={`status ${connected ? 'status-on' : 'status-off'}`}
+              data-testid="connection"
+            >
+              {connected ? 'live' : 'connecting…'}
+            </span>
+          </header>
+
+          {state?.advisory ? (
+            <p className="notice advisory" data-testid="advisory">
+              {state.advisory}
+            </p>
+          ) : null}
+          {error ? (
+            <p className="notice error" data-testid="error">
+              {error}
+            </p>
+          ) : null}
+
           <PetalDial
             stations={stations}
             selectedId={selectedId}
@@ -123,22 +136,10 @@ export default function Home() {
             selectedId={selectedId}
             onSelect={handleSelect}
             disabled={scanning}
+            nowPlaying={state?.stationText ?? null}
+            onScan={handleScan}
+            scanning={scanning}
           />
-
-          {state?.advisory ? (
-            <p className="advisory" data-testid="advisory">
-              {state.advisory}
-            </p>
-          ) : null}
-          {error ? (
-            <p className="error" data-testid="error">
-              {error}
-            </p>
-          ) : null}
-
-          <div className="panel-footer">
-            <RescanButton onScan={handleScan} disabled={scanning} />
-          </div>
         </section>
       </div>
 

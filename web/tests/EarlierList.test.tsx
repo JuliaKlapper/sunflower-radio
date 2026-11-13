@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EarlierList } from '@/components/EarlierList';
 
 describe('EarlierList', () => {
@@ -20,5 +20,22 @@ describe('EarlierList', () => {
   it('skips entries with an invalid date', () => {
     render(<EarlierList stationName="X" entries={[{ text: 'Bad', at: 'nope' }]} />);
     expect(screen.queryByText('Bad')).toBeNull();
+  });
+
+  it('renders identical entries without a duplicate-key warning', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const at = new Date(2026, 10, 13, 14, 5).toISOString();
+    render(
+      <EarlierList
+        stationName="X"
+        entries={[
+          { text: 'Same', at },
+          { text: 'Same', at },
+        ]}
+      />,
+    );
+    expect(screen.getAllByText('Same')).toHaveLength(2);
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
   });
 });

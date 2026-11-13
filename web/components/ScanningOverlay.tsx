@@ -16,7 +16,7 @@ export function ScanningOverlay({ visible }: ScanningOverlayProps) {
     <div className="overlay" role="status" aria-live="polite" data-testid="scanning-overlay">
       <div className="overlay-box">
         <p className="overlay-title">Scanning airwaves…</p>
-        <div className="overlay-bar">
+        <div className="overlay-bar" aria-hidden="true">
           <div className="overlay-bar-fill" />
         </div>
         <p className="overlay-note">station + volume disabled</p>

@@ -1,3 +1,5 @@
+import type { TrackInfo } from '@/lib/lookup';
+
 const LABEL = /^\s*(now playing|jetzt läuft|aktueller titel|on air):\s*/i;
 const SEPARATORS = [' - ', ' – ', ' — ', ' / ', ' | '];
 const FEAT_CUTS = [' feat. ', ' feat ', ' ft. ', ' ft '];
@@ -53,4 +55,42 @@ export function closeMatch(a: string, b: string): boolean {
   const px = primaryArtist(a);
   const py = primaryArtist(b);
   return px !== '' && px === py;
+}
+
+export type Display =
+  | { kind: 'music'; text: string; track: TrackInfo }
+  | { kind: 'neutral'; text: string; primary: string; secondary: string | null }
+  | null;
+
+export interface Held {
+  text: string;
+  track: TrackInfo;
+  lastSeen: number;
+}
+
+export const HOLD_MS = 10 * 60 * 1000;
+
+export function chooseDisplay(
+  text: string | null,
+  confirmed: TrackInfo | null,
+  held: Held | null,
+  now: number,
+): { display: Display; held: Held | null } {
+  if (text === null) return { display: null, held };
+  if (confirmed) {
+    return {
+      display: { kind: 'music', text, track: confirmed },
+      held: { text, track: confirmed, lastSeen: now },
+    };
+  }
+  if (held && held.text === text) {
+    return {
+      display: { kind: 'music', text, track: held.track },
+      held: { ...held, lastSeen: now },
+    };
+  }
+  if (held && now - held.lastSeen < HOLD_MS) {
+    return { display: { kind: 'music', text: held.text, track: held.track }, held };
+  }
+  return { display: { kind: 'neutral', text, ...splitText(text) }, held: null };
 }

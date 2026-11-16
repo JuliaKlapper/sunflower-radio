@@ -13,12 +13,10 @@ from sunflower_radio.events import (
     EV_REL,
     KEY_ENTER,
     REL_X,
-    ButtonEvent,
-    Event,
     FakeEventSource,
-    RotaryEvent,
     decode,
 )
+from sunflower_radio.ports import ButtonEvent, Event, RotaryEvent
 
 
 @pytest.mark.parametrize(

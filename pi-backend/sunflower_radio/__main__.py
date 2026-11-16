@@ -14,6 +14,10 @@ broadcasts every change to all SSE clients (server-authoritative convergence).
 A multi-second `scan()` runs on the `RadioCli` subprocess seam, so it never blocks
 rotary input or other SSE clients.
 
+This is the one module that knows every concrete adapter: it builds `RadioCli`
+(the `Board`), `JsonSettingsStore`, `Broadcaster` and `EvdevEventSource` and
+hands them to the core, which only knows the `ports` Protocols.
+
 This module is the only place that touches the Linux-only `EvdevEventSource`; the
 event loop runs on the Pi (verified by the Phase-5 manual rotary smoke).
 """
@@ -30,14 +34,10 @@ from sunflower_radio.api import create_app
 from sunflower_radio.broadcaster import Broadcaster
 from sunflower_radio.dispatch import Dispatcher
 from sunflower_radio.events import EvdevEventSource
-from sunflower_radio.radio_cli import RadioCli
-from sunflower_radio.settings import (
-    DEFAULT_SETTINGS_PATH,
-    Settings,
-    load_settings,
-)
-from sunflower_radio.state import RadioState
-from sunflower_radio.stations import parse_stations
+from sunflower_radio.ports import Board
+from sunflower_radio.radio_cli import RadioCli, parse_stations
+from sunflower_radio.settings import JsonSettingsStore
+from sunflower_radio.state import RadioState, Settings
 
 # The stable symlink confirmed in Phase 1 (→ radio_cli_v3.2.1); a single
 # hardcoded default, overridable for dev/test via RADIO_CLI_PATH.
@@ -85,42 +85,43 @@ def _load_stations(path: Path) -> RadioState:
     return state
 
 
-async def _startup(state: RadioState, cli: RadioCli, settings: Settings) -> None:
+async def _startup(state: RadioState, board: Board, settings: Settings) -> None:
     """Boot the board and apply the restored, reconciled state before tuning."""
     state.volume = settings.volume
     state.reconcile(settings.selection)
     if state.advisory is not None:
         logger.warning("reconcile advisory: %s", state.advisory)
     logger.info("booting board; restoring volume %d%% (raw %d)", state.volume, state.raw_volume)
-    await cli.boot()
-    await cli.set_volume(state.raw_volume)
+    await board.boot()
+    await board.set_volume(state.raw_volume)
     station = state.current_station
     if station is not None:
         logger.info("tuning to #%d %s", station.id, station.name)
-        await cli.tune(station.compid, station.srvid, station.tune_idx)
+        await board.tune(station)
 
 
-async def _shutdown(dispatcher: Dispatcher, cli: RadioCli) -> None:
+async def _shutdown(dispatcher: Dispatcher, board: Board) -> None:
     """Persist the current selection + volume, then silence the board."""
     logger.info("shutting down: saving settings and stopping board")
     dispatcher.save_settings()
-    await cli.shutdown()
+    await board.shutdown()
 
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    cli = RadioCli(path=resolve_radio_cli_path(), scan_dir=DEFAULT_STATIONS_PATH.parent)
-    settings = load_settings()
+    board = RadioCli(path=resolve_radio_cli_path(), scan_dir=DEFAULT_STATIONS_PATH.parent)
+    store = JsonSettingsStore()
+    settings = store.load()
     state = _load_stations(DEFAULT_STATIONS_PATH)
 
-    await _startup(state, cli, settings)
+    await _startup(state, board, settings)
 
     broadcaster = Broadcaster()
     dispatcher = Dispatcher(
         state=state,
-        radio_cli=cli,
-        broadcaster=broadcaster,
-        settings_path=DEFAULT_SETTINGS_PATH,
+        board=board,
+        publisher=broadcaster,
+        settings_store=store,
         restored=settings,
     )
     app = create_app(
@@ -143,7 +144,7 @@ async def main() -> None:
     finally:
         rotary.cancel()
         poll.cancel()
-        await _shutdown(dispatcher, cli)
+        await _shutdown(dispatcher, board)
 
 
 if __name__ == "__main__":

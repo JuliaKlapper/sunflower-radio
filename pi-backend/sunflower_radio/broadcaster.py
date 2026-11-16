@@ -1,4 +1,4 @@
-"""The SSE broadcaster: fan one server-authoritative snapshot out to every client.
+"""The SSE broadcaster (implements `ports.Publisher`): one snapshot to every client.
 
 Every mutation — rotary OR HTTP, from any client — updates the single in-memory
 `RadioState`, then `publish()` fans out one identical snapshot to *all*
@@ -18,11 +18,10 @@ losslessly.
 
 import asyncio
 import logging
-from typing import Any
+
+from sunflower_radio.ports import Snapshot
 
 logger = logging.getLogger("sunflower_radio")
-
-Snapshot = dict[str, Any]
 
 # How long (seconds) publish() waits for a subscriber's slot to be consumed
 # before considering that client dead and dropping it.

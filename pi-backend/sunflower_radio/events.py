@@ -1,4 +1,4 @@
-"""The input seam: normalized rotary/button events + the decode of raw evdev.
+"""The input adapters: decode raw evdev into the core's `ports.Event` types.
 
 `decode()` is a pure function over the raw Linux input-event triple
 `(type, code, value)` — deliberately free of any `evdev` import so the mapping is
@@ -13,8 +13,8 @@ rotation, `KEY_ENTER` is the push button. Rotations are normalized to a single
 """
 
 from collections.abc import AsyncIterator, Sequence
-from dataclasses import dataclass
-from typing import Protocol
+
+from sunflower_radio.ports import ButtonEvent, Event, RotaryEvent
 
 # Raw Linux input-event constants (stable kernel ABI; mirrored here so this
 # module needs no evdev import). evdev.ecodes defines the same values.
@@ -23,23 +23,6 @@ EV_REL = 0x02
 REL_X = 0x00
 KEY_ENTER = 28
 _KEY_UP = 0  # keystate value for a release
-
-
-@dataclass(frozen=True)
-class RotaryEvent:
-    """One detent of the encoder. `direction` is +1 (cw) or -1 (ccw)."""
-
-    direction: int
-
-
-@dataclass(frozen=True)
-class ButtonEvent:
-    """A push-button state transition. `pressed` True = down, False = release."""
-
-    pressed: bool
-
-
-Event = RotaryEvent | ButtonEvent
 
 
 def decode(ev_type: int, code: int, value: int) -> Event | None:
@@ -58,14 +41,8 @@ def decode(ev_type: int, code: int, value: int) -> Event | None:
     return None
 
 
-class EventSource(Protocol):
-    """Async source of normalized input events (the dispatch loop consumes this)."""
-
-    def events(self) -> AsyncIterator[Event]: ...
-
-
 class FakeEventSource:
-    """Test double: replays a scripted, finite sequence of events then stops."""
+    """Implements `ports.EventSource` for tests: replays a scripted sequence, then stops."""
 
     def __init__(self, scripted: Sequence[Event]) -> None:
         self._scripted = list(scripted)
@@ -76,7 +53,7 @@ class FakeEventSource:
 
 
 class EvdevEventSource:
-    """Linux-only: decode raw evdev events from all input devices into our events.
+    """Implements `ports.EventSource` on Linux: decodes raw evdev from all input devices.
 
     On a Pi with a rotary encoder there are two input devices (rotation + push);
     we merge them. `evdev` is imported lazily so this class is the seam's only

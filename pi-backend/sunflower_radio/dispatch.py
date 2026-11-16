@@ -7,10 +7,14 @@ TUNER mode advances the station and tunes it.
 
 Every mutation — whether it arrived as a rotary `Event` or as an HTTP command
 (Phase 6 `api.py`) — funnels through this one class so there is a single shape of
-truth: mutate `RadioState`, drive `RadioCli`, then broadcast the resulting
+truth: mutate `RadioState`, drive the `Board`, then publish the resulting
 snapshot to all SSE clients including the initiator (server-authoritative
-convergence). The broadcaster is optional so the Phase-4/5 unit tests that assert
+convergence). The publisher is optional so the Phase-4/5 unit tests that assert
 only on the board argv keep working without an SSE layer.
+
+Hexagonal: this module imports only the core and `ports`. It never learns that
+the board is a subprocess, the store a JSON file, or the publisher SSE; the
+composition root (`__main__`) plugs those adapters in.
 """
 
 import asyncio
@@ -19,15 +23,20 @@ import logging
 import time
 from collections.abc import Callable
 from datetime import datetime
-from pathlib import Path
-from typing import Any
 
-from sunflower_radio.broadcaster import Broadcaster, Snapshot
-from sunflower_radio.events import ButtonEvent, Event, EventSource, RotaryEvent
-from sunflower_radio.radio_cli import RadioCli
-from sunflower_radio.settings import Settings, save_settings
-from sunflower_radio.state import RadioState, Selection
-from sunflower_radio.stations import Station, parse_stations
+from sunflower_radio.ports import (
+    Board,
+    ButtonEvent,
+    Event,
+    EventSource,
+    Publisher,
+    RotaryEvent,
+    ScanResult,
+    SettingsStore,
+    Snapshot,
+)
+from sunflower_radio.state import RadioState, Selection, Settings
+from sunflower_radio.stations import Station
 
 logger = logging.getLogger("sunflower_radio")
 
@@ -75,24 +84,24 @@ class Dispatcher:
     def __init__(
         self,
         state: RadioState,
-        radio_cli: RadioCli,
-        broadcaster: Broadcaster | None = None,
+        board: Board,
+        publisher: Publisher | None = None,
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
-        settings_path: Path | None = None,
+        settings_store: SettingsStore | None = None,
         restored: Settings | None = None,
         save_delay: float = SAVE_DELAY_SECONDS,
     ) -> None:
         self._state = state
         # Where volume + station are saved on every change (None = don't save).
-        self._settings_path = settings_path
+        self._settings_store = settings_store
         # What the file holds now; starts as the settings restored at startup.
         self._saved = restored
         # Volume saves wait until the knob settles, so a fast turn is one write.
         self._save_delay = save_delay
         self._pending_save: asyncio.TimerHandle | None = None
-        self._cli = radio_cli
-        self._broadcaster = broadcaster
+        self._board = board
+        self._publisher = publisher
         self._mode = Mode.VOLUME
         self._scanning = False
         self._clock = clock
@@ -147,7 +156,7 @@ class Dispatcher:
                 self._state.step_volume(event.direction)
                 logger.info("volume → %d%% (raw %d)", self._state.volume, self._state.raw_volume)
                 async with self._board_lock:
-                    await self._cli.set_volume(self._state.raw_volume)
+                    await self._board.set_volume(self._state.raw_volume)
                 self._save_settings_soon()
             else:
                 self._state.step_station(event.direction)
@@ -162,7 +171,7 @@ class Dispatcher:
         self._state.volume = max(0, min(100, volume))
         logger.info("volume → %d%% (raw %d)", self._state.volume, self._state.raw_volume)
         async with self._board_lock:
-            await self._cli.set_volume(self._state.raw_volume)
+            await self._board.set_volume(self._state.raw_volume)
         self._save_settings_soon()
         return await self._broadcast()
 
@@ -189,12 +198,12 @@ class Dispatcher:
             logger.info("scan starting — full ensemble rescan (~30s, audio drops)")
             selection = Selection.of(self._state.current_station)
             async with self._board_lock:
-                dabinfo = await self._cli.scan()
+                result = await self._board.scan()
             # Only a scan that succeeded makes the old text and history stale.
             self._state.station_text = None
             self._state.clear_recent_texts()
-            self._state.stations = parse_stations(dabinfo)
-            self._log_scan_summary(dabinfo)
+            self._state.stations = result.stations
+            self._log_scan_summary(result)
             self._state.reconcile(selection)
             if self._state.advisory is not None:
                 logger.warning("rescan advisory: %s", self._state.advisory)
@@ -210,16 +219,15 @@ class Dispatcher:
         """Tune, read the resulting signal, and log it — the shared tune path.
 
         Runs regardless of subscribers (headless-safe): the tune and
-        its confirming `digrad_status()` read are atomic under the board lock so a
+        its confirming `read_signal()` read are atomic under the board lock so a
         poll can never wedge between them. Sets `state.signal` immediately and
         clears the now-playing text (stale for the new station); the `_text_dirty`
         flag makes the next poll tick refresh the text off its slower beat —
         the flaky `-D` read is kept off the hot tune path.
         """
         async with self._board_lock:
-            await self._cli.tune(station.compid, station.srvid, station.tune_idx)
-            digrad = await self._cli.digrad_status()
-        signal = self._signal_from_digrad(digrad)
+            await self._board.tune(station)
+            signal = await self._board.read_signal()
         self._state.signal = signal
         self._state.station_text = None
         self._state.clear_recent_texts()
@@ -237,16 +245,6 @@ class Dispatcher:
             signal["rssi"],
             int(signal["valid"]),
         )
-
-    @staticmethod
-    def _signal_from_digrad(digrad: dict[str, Any]) -> dict[str, Any]:
-        """Normalize a raw DigradStatus into the wire signal (FIC 0 when invalid)."""
-        valid = bool(digrad["valid"])
-        return {
-            "fic": digrad["FIC_quality"] if valid else 0,
-            "rssi": digrad["rssi"],
-            "valid": valid,
-        }
 
     def _save_settings_soon(self) -> None:
         """Save once no further volume change arrives within the save delay."""
@@ -266,7 +264,7 @@ class Dispatcher:
         if self._pending_save is not None:
             self._pending_save.cancel()
             self._pending_save = None
-        if self._settings_path is None:
+        if self._settings_store is None:
             return
         selection = Selection.of(self._state.current_station)
         if selection is None and self._saved is not None:
@@ -275,9 +273,9 @@ class Dispatcher:
         if settings == self._saved:
             return
         try:
-            save_settings(settings, self._settings_path)
+            self._settings_store.save(settings)
         except OSError as exc:
-            logger.warning("could not save settings to %s: %s", self._settings_path, exc)
+            logger.warning("could not save settings: %s", exc)
             return
         self._saved = settings
 
@@ -303,16 +301,16 @@ class Dispatcher:
         deliberately NOT logged (noise + SD-card wear); only a
         now-playing text *change* is.
         """
-        if self._broadcaster is None or self._broadcaster.subscriber_count == 0:
+        if self._publisher is None or self._publisher.subscriber_count == 0:
             return
         if self._scanning:
             return
         station = self._state.current_station
         async with self._board_lock:
-            signal = self._signal_from_digrad(await self._cli.digrad_status())
+            signal = await self._board.read_signal()
             self._state.signal = signal
             if text_due or self._text_dirty:
-                text = await self._cli.station_text()
+                text = await self._board.station_text()
                 before = self._state.station_text
                 self._state.set_station_text(text, self._wall_clock())
                 self._log_text_read(text, before)
@@ -349,24 +347,22 @@ class Dispatcher:
         self._last_fic = fic
 
     # ----------------------------------------------------------------- internal
-    def _log_scan_summary(self, dabinfo: dict[str, Any]) -> None:
+    def _log_scan_summary(self, result: ScanResult) -> None:
         """Log a one-line ensemble count plus per-valid-ensemble FIC."""
-        ensembles = dabinfo.get("ensembleList", [])
-        valids = [e for e in ensembles if e["DigradStatus"]["valid"]]
         logger.info(
             "scan: %d ensembles, %d valid, %d audio services",
-            len(ensembles),
-            len(valids),
-            len(self._state.stations),
+            result.ensembles,
+            len(result.valid_fics),
+            len(result.stations),
         )
         logger.info(
             "scan valid ensembles: %s",
-            ", ".join(f"FIC {e['DigradStatus']['FIC_quality']}" for e in valids),
+            ", ".join(f"FIC {fic}" for fic in result.valid_fics),
         )
 
-    async def _broadcast(self) -> dict[str, Any]:
+    async def _broadcast(self) -> Snapshot:
         """Snapshot the state and fan it out to all SSE clients; return the snapshot."""
         snapshot = self._state.snapshot()
-        if self._broadcaster is not None:
-            await self._broadcaster.publish(snapshot)
+        if self._publisher is not None:
+            await self._publisher.publish(snapshot)
         return snapshot

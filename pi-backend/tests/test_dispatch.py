@@ -1,4 +1,4 @@
-"""Unit tests for the dispatch layer (event → state mutation → RadioCli call).
+"""Unit tests for the dispatch layer (event → state mutation → Board call).
 
 Drives a scripted `FakeEventSource` through the `Dispatcher` wired to a REAL
 `RadioCli` over the committed `fake_radio_cli` binary (the Phase-4 seam), then
@@ -6,6 +6,9 @@ asserts on the argv the board actually received — proving the whole vertical
 (events → mode toggle → state → RadioCli → subprocess) end to end. A turn in
 VOLUME mode emits `-l`; the button toggles to TUNER mode; a turn there emits the
 `-c/-e/-f/-p` tune for the wrapped-around station.
+
+The other tests plug in-memory fakes into the ports (`StubBoard`, `MemoryStore`):
+they satisfy the Protocols structurally, so no fake inherits a real adapter.
 """
 
 import asyncio
@@ -14,61 +17,84 @@ import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from sunflower_radio.broadcaster import Broadcaster
 from sunflower_radio.dispatch import DEGRADE_DEBOUNCE_SECONDS, Dispatcher
-from sunflower_radio.events import ButtonEvent, Event, FakeEventSource, RotaryEvent
-from sunflower_radio.radio_cli import RadioCli
-from sunflower_radio.settings import Settings, load_settings
-from sunflower_radio.state import RadioState, Selection
-from sunflower_radio.stations import Station, parse_stations
+from sunflower_radio.events import FakeEventSource
+from sunflower_radio.ports import (
+    BoardError,
+    ButtonEvent,
+    Event,
+    RotaryEvent,
+    ScanResult,
+    Signal,
+)
+from sunflower_radio.radio_cli import RadioCli, parse_stations
+from sunflower_radio.state import RadioState, Selection, Settings
+from sunflower_radio.stations import Station
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FAKE = FIXTURES / "fake_radio_cli"
 
 
-def _digrad(fic: int, *, valid: int = 1, rssi: int = 50) -> dict[str, Any]:
-    """A minimal raw DigradStatus for scripting the stub board."""
-    return {"valid": valid, "FIC_quality": fic, "rssi": rssi, "tune_index": 0}
+def _signal(fic: int, *, rssi: int = 50) -> Signal:
+    """A live signal for scripting the stub board."""
+    return {"fic": fic, "rssi": rssi, "valid": True}
 
 
-class StubCli(RadioCli):
-    """A board stub that records call names and returns scripted signal/text.
-
-    Subclasses RadioCli (never runs a subprocess) so it type-checks where a real
-    RadioCli is expected while letting a test sequence FIC values deterministically.
-    """
+class StubBoard:
+    """Implements `ports.Board` in memory: records call names, returns scripted signal/text."""
 
     def __init__(
         self,
-        digrad_sequence: Sequence[dict[str, Any]] | None = None,
+        signal_sequence: Sequence[Signal] | None = None,
         text_sequence: Sequence[str | None] | None = None,
     ) -> None:
-        super().__init__(path="/nonexistent")
         self.calls: list[str] = []
-        self._digrad = list(digrad_sequence or [])
+        self._signals = list(signal_sequence or [])
         self._text = list(text_sequence or [])
 
-    async def tune(self, compid: int, srvid: int, tune_idx: int) -> None:
+    async def boot(self) -> None:
+        self.calls.append("boot")
+
+    async def shutdown(self) -> None:
+        self.calls.append("shutdown")
+
+    async def tune(self, station: Station) -> None:
         self.calls.append("tune")
 
     async def set_volume(self, raw_0_63: int) -> None:
         self.calls.append("volume")
 
-    async def scan(self) -> dict[str, Any]:
+    async def scan(self) -> ScanResult:
         self.calls.append("scan")
-        return {"ensembleList": []}
+        return ScanResult(stations=[], ensembles=0, valid_fics=[])
 
-    async def digrad_status(self) -> dict[str, Any]:
-        self.calls.append("digrad")
-        return self._digrad.pop(0) if self._digrad else _digrad(100)
+    async def read_signal(self) -> Signal:
+        self.calls.append("signal")
+        return self._signals.pop(0) if self._signals else _signal(100)
 
     async def station_text(self) -> str | None:
         self.calls.append("text")
         return self._text.pop(0) if self._text else "Song"
+
+
+class MemoryStore:
+    """Implements `ports.SettingsStore` in memory; `fail=True` simulates a full card."""
+
+    def __init__(self, fail: bool = False) -> None:
+        self.saved: Settings | None = None
+        self._fail = fail
+
+    def load(self) -> Settings:
+        return self.saved or Settings()
+
+    def save(self, settings: Settings) -> None:
+        if self._fail:
+            raise OSError("No space left on device")
+        self.saved = settings
 
 
 def fake_clock(times: Sequence[float]) -> Callable[[], float]:
@@ -102,7 +128,7 @@ async def run_dispatch(
     cli = RadioCli(path=str(FAKE), scan_dir=log.parent)
     dispatcher = Dispatcher(
         state=state,
-        radio_cli=cli,
+        board=cli,
         clock=clock if clock is not None else time.monotonic,
     )
     await dispatcher.run(FakeEventSource(script))
@@ -237,9 +263,9 @@ async def test_release_without_press_toggles_mode(
 
 async def test_poll_gated_on_subscribers() -> None:
     state = make_state()
-    cli = StubCli(digrad_sequence=[_digrad(80)])
+    cli = StubBoard(signal_sequence=[_signal(80)])
     broadcaster = Broadcaster()
-    dispatcher = Dispatcher(state=state, radio_cli=cli, broadcaster=broadcaster)
+    dispatcher = Dispatcher(state=state, board=cli, publisher=broadcaster)
 
     # No subscribers: the poll touches nothing (gate-per-tick).
     await dispatcher.poll_once(text_due=False)
@@ -249,22 +275,22 @@ async def test_poll_gated_on_subscribers() -> None:
     # One subscriber: the poll reads the live signal, sets it, and broadcasts.
     slot = broadcaster.subscribe()
     await dispatcher.poll_once(text_due=False)
-    assert "digrad" in cli.calls
+    assert "signal" in cli.calls
     assert state.signal == {"fic": 80, "rssi": 50, "valid": True}
     assert slot.has_pending  # a snapshot was fanned out
 
 
 async def _dispatcher_with_two_texts() -> tuple[Dispatcher, RadioState]:
     state = make_state()
-    cli = StubCli(text_sequence=["A", "B"])
+    cli = StubBoard(text_sequence=["A", "B"])
     broadcaster = Broadcaster()
     broadcaster.subscribe()
     ticks = iter(range(100))
     t0 = datetime(2026, 11, 13, 14, 5, tzinfo=UTC)
     dispatcher = Dispatcher(
         state=state,
-        radio_cli=cli,
-        broadcaster=broadcaster,
+        board=cli,
+        publisher=broadcaster,
         wall_clock=lambda: t0 + timedelta(minutes=next(ticks)),
     )
     await dispatcher.poll_once(text_due=True)
@@ -295,19 +321,19 @@ async def test_scan_clears_recent_texts() -> None:
 
 
 async def test_failed_scan_keeps_recent_texts() -> None:
-    class FailingScanCli(StubCli):
-        async def scan(self) -> dict[str, Any]:
-            raise RuntimeError("board error")
+    class FailingScanBoard(StubBoard):
+        async def scan(self) -> ScanResult:
+            raise BoardError("board error")
 
     state = make_state()
     broadcaster = Broadcaster()
     broadcaster.subscribe()
     dispatcher = Dispatcher(
-        state=state, radio_cli=FailingScanCli(text_sequence=["A", "B"]), broadcaster=broadcaster
+        state=state, board=FailingScanBoard(text_sequence=["A", "B"]), publisher=broadcaster
     )
     await dispatcher.poll_once(text_due=True)
     await dispatcher.poll_once(text_due=True)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(BoardError):
         await dispatcher.scan()
     snap = state.snapshot()
     assert [r["text"] for r in snap["recentTexts"]] == ["A"]
@@ -316,10 +342,10 @@ async def test_failed_scan_keeps_recent_texts() -> None:
 
 async def test_poll_refreshes_text_on_beat() -> None:
     state = make_state()
-    cli = StubCli(text_sequence=["Song A", "Song B"])
+    cli = StubBoard(text_sequence=["Song A", "Song B"])
     broadcaster = Broadcaster()
     broadcaster.subscribe()
-    dispatcher = Dispatcher(state=state, radio_cli=cli, broadcaster=broadcaster)
+    dispatcher = Dispatcher(state=state, board=cli, publisher=broadcaster)
 
     # Off-beat: no station-text read.
     await dispatcher.poll_once(text_due=False)
@@ -340,27 +366,27 @@ async def test_poll_refreshes_text_on_beat() -> None:
 
 async def test_tune_logs_signal_headless(caplog: pytest.LogCaptureFixture) -> None:
     state = make_state()
-    cli = StubCli(digrad_sequence=[_digrad(63, rssi=50)])
+    cli = StubBoard(signal_sequence=[_signal(63, rssi=50)])
     # No broadcaster == headless (no web client): the tune must still log signal.
-    dispatcher = Dispatcher(state=state, radio_cli=cli)
+    dispatcher = Dispatcher(state=state, board=cli)
     with caplog.at_level("INFO", logger="sunflower_radio"):
         await dispatcher.set_station(0)
-    assert "digrad" in cli.calls
+    assert "signal" in cli.calls
     assert "tune → #0 BR Klassik · FIC 63 rssi 50 valid=1" in caplog.text
 
 
 async def test_poll_logs_text_changes_only(caplog: pytest.LogCaptureFixture) -> None:
     state = make_state()
     reads = ["A", "A", None, None, "B", None, None, None, None]
-    cli = StubCli(text_sequence=reads)
+    cli = StubBoard(text_sequence=reads)
     broadcaster = Broadcaster()
     broadcaster.subscribe()
     ticks = iter(range(100))
     t0 = datetime(2026, 11, 13, 14, 5, tzinfo=UTC)
     dispatcher = Dispatcher(
         state=state,
-        radio_cli=cli,
-        broadcaster=broadcaster,
+        board=cli,
+        publisher=broadcaster,
         wall_clock=lambda: t0 + timedelta(minutes=next(ticks)),
     )
     with caplog.at_level("INFO", logger="sunflower_radio"):
@@ -379,12 +405,12 @@ async def test_poll_logs_text_changes_only(caplog: pytest.LogCaptureFixture) -> 
 async def test_degrade_warn_debounced(caplog: pytest.LogCaptureFixture) -> None:
     state = make_state()
     # fic: healthy, brief dip, recover, then a sustained drop past the debounce.
-    cli = StubCli(digrad_sequence=[_digrad(f) for f in (63, 10, 63, 10, 10, 10)])
+    cli = StubBoard(signal_sequence=[_signal(f) for f in (63, 10, 63, 10, 10, 10)])
     broadcaster = Broadcaster()
     broadcaster.subscribe()
     times = iter([0.0, 3.0, 6.0, 20.0, 35.0, 40.0])
     dispatcher = Dispatcher(
-        state=state, radio_cli=cli, broadcaster=broadcaster, clock=lambda: next(times)
+        state=state, board=cli, publisher=broadcaster, clock=lambda: next(times)
     )
 
     with caplog.at_level("WARNING", logger="sunflower_radio"):
@@ -406,11 +432,11 @@ async def test_degrade_warn_debounced(caplog: pytest.LogCaptureFixture) -> None:
     assert DEGRADE_DEBOUNCE_SECONDS == 10.0  # the debounce the timings above assume
 
 
-class _SerializingStubCli(RadioCli):
+class _SerializingBoard(StubBoard):
     """A stub whose board ops yield mid-call so a lock breach shows as overlap."""
 
     def __init__(self) -> None:
-        super().__init__(path="/nonexistent")
+        super().__init__()
         self.active = 0
         self.max_concurrent = 0
 
@@ -420,12 +446,12 @@ class _SerializingStubCli(RadioCli):
         await asyncio.sleep(0)  # yield: an unserialized caller could interleave here
         self.active -= 1
 
-    async def tune(self, compid: int, srvid: int, tune_idx: int) -> None:
+    async def tune(self, station: Station) -> None:
         await self._op()
 
-    async def digrad_status(self) -> dict[str, Any]:
+    async def read_signal(self) -> Signal:
         await self._op()
-        return _digrad(50)
+        return _signal(50)
 
     async def station_text(self) -> str | None:
         await self._op()
@@ -434,12 +460,12 @@ class _SerializingStubCli(RadioCli):
 
 async def test_board_calls_serialized() -> None:
     state = make_state()
-    cli = _SerializingStubCli()
+    cli = _SerializingBoard()
     broadcaster = Broadcaster()
     broadcaster.subscribe()
-    dispatcher = Dispatcher(state=state, radio_cli=cli, broadcaster=broadcaster)
+    dispatcher = Dispatcher(state=state, board=cli, publisher=broadcaster)
 
-    # A poll (digrad + text) racing a tune (tune + digrad): the board lock must
+    # A poll (signal + text) racing a tune (tune + signal): the board lock must
     # keep at most one board op in flight at any instant.
     await asyncio.gather(
         dispatcher.poll_once(text_due=True),
@@ -449,62 +475,62 @@ async def test_board_calls_serialized() -> None:
 
 
 # ------------------------------------------------------------- persistence
-async def test_station_change_is_saved_at_once(tmp_path: Path) -> None:
-    path = tmp_path / "settings.json"
-    dispatcher = Dispatcher(state=make_state(), radio_cli=StubCli(), settings_path=path)
+async def test_station_change_is_saved_at_once() -> None:
+    store = MemoryStore()
+    dispatcher = Dispatcher(state=make_state(), board=StubBoard(), settings_store=store)
     await dispatcher.set_station(1)
-    assert load_settings(path) == Settings(volume=50, selection=Selection(200, "Bayern 3"))
+    assert store.saved == Settings(volume=50, selection=Selection(200, "Bayern 3"))
 
 
-async def test_volume_change_is_saved_once_the_knob_settles(tmp_path: Path) -> None:
-    path = tmp_path / "settings.json"
+async def test_volume_change_is_saved_once_the_knob_settles() -> None:
+    store = MemoryStore()
     dispatcher = Dispatcher(
-        state=make_state(), radio_cli=StubCli(), settings_path=path, save_delay=0.05
+        state=make_state(), board=StubBoard(), settings_store=store, save_delay=0.05
     )
     await dispatcher.set_volume(30)
     await dispatcher.handle(RotaryEvent(direction=1))  # knob starts in volume mode
-    assert not path.exists()  # no write per detent
+    assert store.saved is None  # no write per detent
     await asyncio.sleep(0.1)
-    assert load_settings(path).volume == 31
+    assert store.load().volume == 31
 
 
-async def test_save_settings_writes_a_pending_volume_now(tmp_path: Path) -> None:
+async def test_save_settings_writes_a_pending_volume_now() -> None:
     # Shutdown flushes a volume change that is still waiting for the knob to settle.
-    path = tmp_path / "settings.json"
+    store = MemoryStore()
     dispatcher = Dispatcher(
-        state=make_state(), radio_cli=StubCli(), settings_path=path, save_delay=60
+        state=make_state(), board=StubBoard(), settings_store=store, save_delay=60
     )
     await dispatcher.set_volume(30)
     dispatcher.save_settings()
-    assert load_settings(path).volume == 30
+    assert store.load().volume == 30
 
 
-async def test_no_station_keeps_the_remembered_one(tmp_path: Path) -> None:
+async def test_no_station_keeps_the_remembered_one() -> None:
     # A missing station cache or an empty rescan must not wipe the saved station.
-    path = tmp_path / "settings.json"
+    store = MemoryStore()
     remembered = Settings(volume=50, selection=Selection(200, "Bayern 3"))
     state = make_state()
     state.stations = []
     dispatcher = Dispatcher(
-        state=state, radio_cli=StubCli(), settings_path=path, restored=remembered
+        state=state, board=StubBoard(), settings_store=store, restored=remembered
     )
     await dispatcher.set_volume(30)
     dispatcher.save_settings()
-    assert load_settings(path) == Settings(volume=30, selection=Selection(200, "Bayern 3"))
+    assert store.saved == Settings(volume=30, selection=Selection(200, "Bayern 3"))
 
 
-async def test_knob_tune_is_saved(tmp_path: Path) -> None:
-    path = tmp_path / "settings.json"
-    dispatcher = Dispatcher(state=make_state(), radio_cli=StubCli(), settings_path=path)
+async def test_knob_tune_is_saved() -> None:
+    store = MemoryStore()
+    dispatcher = Dispatcher(state=make_state(), board=StubBoard(), settings_store=store)
     await dispatcher.handle(ButtonEvent(pressed=True))
     await dispatcher.handle(ButtonEvent(pressed=False))  # short press → tuner mode
     await dispatcher.handle(RotaryEvent(direction=1))
-    assert load_settings(path).selection == Selection(200, "Bayern 3")
+    assert store.load().selection == Selection(200, "Bayern 3")
 
 
-async def test_a_failed_save_does_not_break_tuning(tmp_path: Path) -> None:
-    path = tmp_path / "missing-dir" / "settings.json"
-    dispatcher = Dispatcher(state=make_state(), radio_cli=StubCli(), settings_path=path)
+async def test_a_failed_save_does_not_break_tuning() -> None:
+    store = MemoryStore(fail=True)
+    dispatcher = Dispatcher(state=make_state(), board=StubBoard(), settings_store=store)
     snap = await dispatcher.set_station(1)
     assert snap["station"]["name"] == "Bayern 3"
-    assert not path.exists()
+    assert store.saved is None

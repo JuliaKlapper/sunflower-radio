@@ -44,9 +44,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("FAKE_RADIO_CLI_LOG", str(tmp_path / "argv.log"))
     state = make_state()
     broadcaster = Broadcaster()
-    dispatcher = Dispatcher(
-        state=state, radio_cli=RadioCli(path=str(FAKE)), broadcaster=broadcaster
-    )
+    dispatcher = Dispatcher(state=state, board=RadioCli(path=str(FAKE)), publisher=broadcaster)
     app = create_app(state=state, dispatcher=dispatcher, broadcaster=broadcaster)
     return TestClient(app)
 
@@ -138,9 +136,7 @@ async def test_events_stream_opens_with_the_current_state() -> None:
     # asserts a fresh client converges immediately on the current state.
     state = make_state()
     broadcaster = Broadcaster()
-    dispatcher = Dispatcher(
-        state=state, radio_cli=RadioCli(path=str(FAKE)), broadcaster=broadcaster
-    )
+    dispatcher = Dispatcher(state=state, board=RadioCli(path=str(FAKE)), publisher=broadcaster)
     app = create_app(state=state, dispatcher=dispatcher, broadcaster=broadcaster)
 
     scope: MutableMapping[str, Any] = {

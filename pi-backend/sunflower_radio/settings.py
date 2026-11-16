@@ -1,4 +1,4 @@
-"""Persisted settings: ~/.sunflower-radio.json (volume + selection).
+"""The SettingsStore adapter: ~/.sunflower-radio.json (volume + selection).
 
 The selection is persisted as ServId + Label (the two broadcaster-mutable keys),
 NOT the bare positional index the legacy code used — the index is recomputed
@@ -11,21 +11,24 @@ choice; the write is atomic and flushed to the card.
 
 import json
 import os
-from dataclasses import dataclass
 from pathlib import Path
 
-from sunflower_radio.state import Selection
+from sunflower_radio.state import DEFAULT_VOLUME, Selection, Settings
 
 DEFAULT_SETTINGS_PATH = Path.home() / ".sunflower-radio.json"
-_DEFAULT_VOLUME = 70
 
 
-@dataclass
-class Settings:
-    """The persisted state restored on startup."""
+class JsonSettingsStore:
+    """Implements `ports.SettingsStore` with one JSON file, written atomically."""
 
-    volume: int = _DEFAULT_VOLUME
-    selection: Selection | None = None
+    def __init__(self, path: Path = DEFAULT_SETTINGS_PATH) -> None:
+        self._path = path
+
+    def load(self) -> Settings:
+        return load_settings(self._path)
+
+    def save(self, settings: Settings) -> None:
+        save_settings(settings, self._path)
 
 
 def load_settings(path: Path = DEFAULT_SETTINGS_PATH) -> Settings:
@@ -41,7 +44,7 @@ def load_settings(path: Path = DEFAULT_SETTINGS_PATH) -> Settings:
         volume = data.get("volume")
         # A hand-edited or damaged value must not crash startup (bool is an int).
         if type(volume) is not int or not 0 <= volume <= 100:
-            volume = _DEFAULT_VOLUME
+            volume = DEFAULT_VOLUME
         return Settings(volume=volume, selection=selection)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return Settings()

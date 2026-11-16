@@ -36,6 +36,7 @@ from sse_starlette.sse import EventSourceResponse
 
 from sunflower_radio.broadcaster import Broadcaster
 from sunflower_radio.dispatch import Dispatcher, RadioBusy, StationNotFound
+from sunflower_radio.ports import BoardError
 from sunflower_radio.state import RadioState
 
 logger = logging.getLogger("sunflower_radio")
@@ -82,9 +83,8 @@ def create_app(
     async def _on_radio_busy(_: Request, exc: RadioBusy) -> JSONResponse:
         return _error(409, "radio_busy", str(exc))
 
-    @app.exception_handler(RuntimeError)
-    async def _on_radio_error(_: Request, exc: RuntimeError) -> JSONResponse:
-        # RadioCli raises RuntimeError when the board CLI exits non-zero.
+    @app.exception_handler(BoardError)
+    async def _on_radio_error(_: Request, exc: BoardError) -> JSONResponse:
         logger.error("radio_cli error: %s", exc)
         return _error(503, "radio_unavailable", str(exc))
 

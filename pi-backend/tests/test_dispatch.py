@@ -51,8 +51,10 @@ class StubBoard:
         self,
         signal_sequence: Sequence[Signal] | None = None,
         text_sequence: Sequence[str | None] | None = None,
+        saved: Sequence[Station] | None = None,
     ) -> None:
         self.calls: list[str] = []
+        self._saved = list(saved or [])
         self._signals = list(signal_sequence or [])
         self._text = list(text_sequence or [])
 
@@ -79,6 +81,9 @@ class StubBoard:
     async def station_text(self) -> str | None:
         self.calls.append("text")
         return self._text.pop(0) if self._text else "Song"
+
+    def saved_stations(self) -> list[Station]:
+        return list(self._saved)
 
 
 class MemoryStore:
@@ -508,12 +513,9 @@ async def test_save_settings_writes_a_pending_volume_now() -> None:
 async def test_no_station_keeps_the_remembered_one() -> None:
     # A missing station cache or an empty rescan must not wipe the saved station.
     store = MemoryStore()
-    remembered = Settings(volume=50, selection=Selection(200, "Bayern 3"))
-    state = make_state()
-    state.stations = []
-    dispatcher = Dispatcher(
-        state=state, board=StubBoard(), settings_store=store, restored=remembered
-    )
+    store.saved = Settings(volume=50, selection=Selection(200, "Bayern 3"))
+    dispatcher = Dispatcher(state=RadioState(stations=[]), board=StubBoard(), settings_store=store)
+    await dispatcher.start()  # no saved station list
     await dispatcher.set_volume(30)
     dispatcher.save_settings()
     assert store.saved == Settings(volume=30, selection=Selection(200, "Bayern 3"))
@@ -534,3 +536,42 @@ async def test_a_failed_save_does_not_break_tuning() -> None:
     snap = await dispatcher.set_station(1)
     assert snap["station"]["name"] == "Bayern 3"
     assert store.saved is None
+
+
+# ------------------------------------------------------------- start / stop
+async def test_start_restores_volume_and_station_then_tunes() -> None:
+    stations = make_state().stations
+    store = MemoryStore()
+    store.saved = Settings(volume=40, selection=Selection.of(stations[1]))
+    board = StubBoard(saved=stations)
+    state = RadioState(stations=[])
+    dispatcher = Dispatcher(state=state, board=board, settings_store=store)
+
+    await dispatcher.start()
+
+    assert state.volume == 40
+    assert state.current_station == stations[1]
+    assert board.calls == ["boot", "volume", "tune"]
+
+
+async def test_start_without_saved_stations_boots_but_does_not_tune() -> None:
+    board = StubBoard()
+    state = RadioState(stations=[])
+    dispatcher = Dispatcher(state=state, board=board, settings_store=MemoryStore())
+
+    await dispatcher.start()
+
+    assert board.calls == ["boot", "volume"]
+    assert state.advisory is not None
+
+
+async def test_stop_saves_settings_then_silences_the_board() -> None:
+    store = MemoryStore()
+    board = StubBoard()
+    dispatcher = Dispatcher(state=make_state(), board=board, settings_store=store, save_delay=60)
+    await dispatcher.set_volume(30)
+
+    await dispatcher.stop()
+
+    assert store.load().volume == 30
+    assert board.calls[-1] == "shutdown"

@@ -82,6 +82,10 @@ class Board(Protocol):
 
     async def station_text(self) -> str | None: ...
 
+    def saved_stations(self) -> list[Station]:
+        """The station list from the last saved scan; empty when there is none."""
+        ...
+
 
 class SettingsStore(Protocol):
     """Where volume + station survive a restart. `save` raises `OSError` on failure."""

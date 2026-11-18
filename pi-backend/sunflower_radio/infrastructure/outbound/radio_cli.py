@@ -156,12 +156,18 @@ def _parse_station_text(raw: bytes) -> str | None:
 class RadioCli:
     """Async wrapper around the uGreen `radio_cli` board CLI; implements `ports.Board`."""
 
-    def __init__(self, path: str, scan_dir: Path | None = None) -> None:
+    def __init__(
+        self, path: str, scan_dir: Path | None = None, stations_path: Path | None = None
+    ) -> None:
         self._path = path
         # `scan()` runs radio_cli here (so its ensemblescan__.json lands in a
         # known, writable place) and reads the result back. Defaults to the home
         # dir of the running user (the service runs as root → /root).
         self._scan_dir = scan_dir if scan_dir is not None else Path.home()
+        # The cached scan read at startup (README: `cp ensemblescan__.json`).
+        self._stations_path = (
+            stations_path if stations_path is not None else Path.home() / "stations.json"
+        )
 
     async def boot(self) -> None:
         """Load DAB firmware + boot, analog (built-in DAC) output."""
@@ -195,6 +201,12 @@ class RadioCli:
     async def read_signal(self) -> Signal:
         """Read the live signal of the currently-tuned ensemble (`-d -j`)."""
         return _signal_from_digrad(_extract_digrad(await self._run("-d", "-j")))
+
+    def saved_stations(self) -> list[Station]:
+        """Parse the cached scan; an absent file is a never-scanned Pi, not an error."""
+        if not self._stations_path.exists():
+            return []
+        return parse_stations(json.loads(self._stations_path.read_text()))
 
     async def station_text(self) -> str | None:
         """Read the live now-playing text (`-D`), decoded defensively; None if empty."""

@@ -106,3 +106,17 @@ async def test_nonzero_exit_is_surfaced(harness: Harness, monkeypatch: pytest.Mo
     monkeypatch.setenv("FAKE_RADIO_CLI_RC", "7")
     with pytest.raises(BoardError):
         await harness.cli.boot()
+
+
+def test_saved_stations_parses_the_cached_scan(tmp_path: Path) -> None:
+    cache = tmp_path / "stations.json"
+    cache.write_text((FIXTURES / "ensemble_scan.json").read_text())
+    cli = RadioCli(path=str(FAKE), stations_path=cache)
+    expected = parse_stations(json.loads(cache.read_text()))
+    assert expected
+    assert cli.saved_stations() == expected
+
+
+def test_saved_stations_is_empty_without_a_cache(tmp_path: Path) -> None:
+    cli = RadioCli(path=str(FAKE), stations_path=tmp_path / "missing.json")
+    assert cli.saved_stations() == []

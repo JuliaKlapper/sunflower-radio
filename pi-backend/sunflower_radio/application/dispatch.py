@@ -89,14 +89,13 @@ class Dispatcher:
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
         settings_store: SettingsStore | None = None,
-        restored: Settings | None = None,
         save_delay: float = SAVE_DELAY_SECONDS,
     ) -> None:
         self._state = state
         # Where volume + station are saved on every change (None = don't save).
         self._settings_store = settings_store
-        # What the file holds now; starts as the settings restored at startup.
-        self._saved = restored
+        # What the file holds now; `start()` sets it to the settings it restores.
+        self._saved: Settings | None = None
         # Volume saves wait until the knob settles, so a fast turn is one write.
         self._save_delay = save_delay
         self._pending_save: asyncio.TimerHandle | None = None
@@ -123,6 +122,45 @@ class Dispatcher:
         self._degrade_warned = False
         # The last live FIC observed by the poll, so a drop reports old→new.
         self._last_fic: int | None = None
+
+    # -------------------------------------------------------------- lifecycle
+    async def start(self) -> None:
+        """Restore volume + station, reconcile BEFORE tuning, then boot and tune.
+
+        A never-scanned Pi has no saved station list: it boots into the
+        "no stations — rescan" state instead of crashing.
+        """
+        settings = Settings()
+        if self._settings_store is not None:
+            settings = self._settings_store.load()
+            self._saved = settings
+        self._state.stations = self._board.saved_stations()
+        if self._state.stations:
+            logger.info("loaded %d saved stations", len(self._state.stations))
+        else:
+            logger.warning("no saved station list — booting the no-stations state")
+        self._state.volume = settings.volume
+        self._state.reconcile(settings.selection)
+        if self._state.advisory is not None:
+            logger.warning("reconcile advisory: %s", self._state.advisory)
+        logger.info(
+            "booting board; restoring volume %d%% (raw %d)",
+            self._state.volume,
+            self._state.raw_volume,
+        )
+        async with self._board_lock:
+            await self._board.boot()
+            await self._board.set_volume(self._state.raw_volume)
+            station = self._state.current_station
+            if station is not None:
+                logger.info("tuning to #%d %s", station.id, station.name)
+                await self._board.tune(station)
+
+    async def stop(self) -> None:
+        """Save volume + station, then silence the board (graceful shutdown)."""
+        logger.info("shutting down: saving settings and stopping board")
+        self.save_settings()
+        await self._board.shutdown()
 
     # ----------------------------------------------------------------- rotary
     async def run(self, source: EventSource) -> None:

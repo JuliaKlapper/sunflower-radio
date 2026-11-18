@@ -20,10 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from sunflower_radio.broadcaster import Broadcaster
-from sunflower_radio.dispatch import DEGRADE_DEBOUNCE_SECONDS, Dispatcher
-from sunflower_radio.events import FakeEventSource
-from sunflower_radio.ports import (
+from sunflower_radio.application.dispatch import DEGRADE_DEBOUNCE_SECONDS, Dispatcher
+from sunflower_radio.application.ports import (
     BoardError,
     ButtonEvent,
     Event,
@@ -31,9 +29,11 @@ from sunflower_radio.ports import (
     ScanResult,
     Signal,
 )
-from sunflower_radio.radio_cli import RadioCli, parse_stations
-from sunflower_radio.state import RadioState, Selection, Settings
-from sunflower_radio.stations import Station
+from sunflower_radio.domain.state import RadioState, Selection, Settings
+from sunflower_radio.domain.stations import Station
+from sunflower_radio.infrastructure.inbound.events import FakeEventSource
+from sunflower_radio.infrastructure.outbound.broadcaster import Broadcaster
+from sunflower_radio.infrastructure.outbound.radio_cli import RadioCli, parse_stations
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FAKE = FIXTURES / "fake_radio_cli"

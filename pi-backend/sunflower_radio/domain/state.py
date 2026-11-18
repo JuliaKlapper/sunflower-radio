@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from sunflower_radio.stations import Station
+from sunflower_radio.domain.stations import Station
 
 _HARDWARE_MAX = 63  # the built-in DAC's raw volume ceiling (radio_cli -l 0..63)
 

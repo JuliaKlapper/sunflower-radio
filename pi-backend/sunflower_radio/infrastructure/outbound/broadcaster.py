@@ -1,4 +1,7 @@
-"""The SSE broadcaster (implements `ports.Publisher`): one snapshot to every client.
+"""The SSE broadcaster: one snapshot to every client.
+
+Implements two ports: `ports.Publisher` (the core writes) and
+`ports.SnapshotFeed` (the SSE endpoint reads); `_Slot` is its `Subscription`.
 
 Every mutation — rotary OR HTTP, from any client — updates the single in-memory
 `RadioState`, then `publish()` fans out one identical snapshot to *all*
@@ -19,7 +22,7 @@ losslessly.
 import asyncio
 import logging
 
-from sunflower_radio.ports import Snapshot
+from sunflower_radio.application.ports import Snapshot, Subscription
 
 logger = logging.getLogger("sunflower_radio")
 
@@ -67,9 +70,10 @@ class Broadcaster:
         self._slots.add(slot)
         return slot
 
-    def unsubscribe(self, slot: _Slot) -> None:
+    def unsubscribe(self, subscription: Subscription) -> None:
         """Drop a client (on disconnect); idempotent if already gone."""
-        self._slots.discard(slot)
+        if isinstance(subscription, _Slot):
+            self._slots.discard(subscription)
 
     @property
     def subscriber_count(self) -> int:

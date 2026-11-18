@@ -13,7 +13,7 @@ import json
 import os
 from pathlib import Path
 
-from sunflower_radio.state import DEFAULT_VOLUME, Selection, Settings
+from sunflower_radio.domain.state import DEFAULT_VOLUME, Selection, Settings
 
 DEFAULT_SETTINGS_PATH = Path.home() / ".sunflower-radio.json"
 

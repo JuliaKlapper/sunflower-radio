@@ -10,8 +10,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sunflower_radio.state import RadioState, Selection
-from sunflower_radio.stations import Station
+from sunflower_radio.domain.state import RadioState, Selection
+from sunflower_radio.domain.stations import Station
 
 
 def make_stations() -> list[Station]:

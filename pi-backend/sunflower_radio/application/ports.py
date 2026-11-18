@@ -1,22 +1,24 @@
 """The ports: what the core needs from the outside world, in the core's own words.
 
-Hexagonal rule: every import arrow points inward. The core (`stations`, `state`,
-`ports`, `dispatch`) imports only itself and the standard library; adapters
-(`radio_cli`, `settings`, `broadcaster`, `events`, `api`) import the core and
+Hexagonal rule: every import arrow points inward. The core (`domain/` and
+`application/`) imports only itself and the standard library; the adapters in
+`infrastructure/inbound/` and `infrastructure/outbound/` import the core and
 satisfy these Protocols structurally, without inheriting from them.
 `tests/test_architecture.py` enforces the rule.
 
 Driving side (the world calls in): `EventSource` delivers knob events; the
 public methods of `Dispatcher` are the port that `api.py` calls.
 Driven side (the core calls out): `Board`, `SettingsStore`, `Publisher`.
+`SnapshotFeed` is the read face of the same fan-out: `api.py` subscribes to it
+for SSE, so the HTTP edge never touches the concrete broadcaster.
 """
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from sunflower_radio.state import Settings
-from sunflower_radio.stations import Station
+from sunflower_radio.domain.state import Settings
+from sunflower_radio.domain.stations import Station
 
 Snapshot = dict[str, Any]
 
@@ -96,3 +98,17 @@ class Publisher(Protocol):
     def subscriber_count(self) -> int: ...
 
     async def publish(self, snapshot: Snapshot) -> None: ...
+
+
+class Subscription(Protocol):
+    """One client's view of the feed: waits for the latest unread snapshot."""
+
+    async def get(self) -> Snapshot: ...
+
+
+class SnapshotFeed(Protocol):
+    """Where a client subscribes to every published snapshot."""
+
+    def subscribe(self) -> Subscription: ...
+
+    def unsubscribe(self, subscription: Subscription) -> None: ...

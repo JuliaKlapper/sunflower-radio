@@ -30,14 +30,14 @@ from pathlib import Path
 
 import uvicorn
 
-from sunflower_radio.api import create_app
-from sunflower_radio.broadcaster import Broadcaster
-from sunflower_radio.dispatch import Dispatcher
-from sunflower_radio.events import EvdevEventSource
-from sunflower_radio.ports import Board
-from sunflower_radio.radio_cli import RadioCli, parse_stations
-from sunflower_radio.settings import JsonSettingsStore
-from sunflower_radio.state import RadioState, Settings
+from sunflower_radio.application.dispatch import Dispatcher
+from sunflower_radio.application.ports import Board
+from sunflower_radio.domain.state import RadioState, Settings
+from sunflower_radio.infrastructure.inbound.api import create_app
+from sunflower_radio.infrastructure.inbound.events import EvdevEventSource
+from sunflower_radio.infrastructure.outbound.broadcaster import Broadcaster
+from sunflower_radio.infrastructure.outbound.radio_cli import RadioCli, parse_stations
+from sunflower_radio.infrastructure.outbound.settings import JsonSettingsStore
 
 # The stable symlink confirmed in Phase 1 (→ radio_cli_v3.2.1); a single
 # hardcoded default, overridable for dev/test via RADIO_CLI_PATH.
@@ -127,7 +127,7 @@ async def main() -> None:
     app = create_app(
         state=state,
         dispatcher=dispatcher,
-        broadcaster=broadcaster,
+        feed=broadcaster,
         static_dir=resolve_static_dir(),
     )
     config = uvicorn.Config(app, host=DEFAULT_HOST, port=resolve_port(), log_level="info")

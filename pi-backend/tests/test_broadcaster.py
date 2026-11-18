@@ -12,7 +12,7 @@ import asyncio
 
 import pytest
 
-from sunflower_radio.broadcaster import Broadcaster
+from sunflower_radio.infrastructure.outbound.broadcaster import Broadcaster
 
 # ---------------------------------------------------------------------------
 # Phase 6 — basic fan-out

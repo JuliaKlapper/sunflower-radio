@@ -10,8 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from sunflower_radio.settings import JsonSettingsStore, load_settings, save_settings
-from sunflower_radio.state import Selection, Settings
+from sunflower_radio.domain.state import Selection, Settings
+from sunflower_radio.infrastructure.outbound.settings import (
+    JsonSettingsStore,
+    load_settings,
+    save_settings,
+)
 
 
 def test_absent_file_yields_defaults(tmp_path: Path) -> None:

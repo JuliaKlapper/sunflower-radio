@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from sunflower_radio.ports import BoardError
-from sunflower_radio.radio_cli import RadioCli, parse_stations
-from sunflower_radio.stations import Station
+from sunflower_radio.application.ports import BoardError
+from sunflower_radio.domain.stations import Station
+from sunflower_radio.infrastructure.outbound.radio_cli import RadioCli, parse_stations
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FAKE = FIXTURES / "fake_radio_cli"

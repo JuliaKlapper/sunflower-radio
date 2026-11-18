@@ -24,7 +24,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 
-from sunflower_radio.ports import (
+from sunflower_radio.application.ports import (
     Board,
     ButtonEvent,
     Event,
@@ -35,8 +35,8 @@ from sunflower_radio.ports import (
     SettingsStore,
     Snapshot,
 )
-from sunflower_radio.state import RadioState, Selection, Settings
-from sunflower_radio.stations import Station
+from sunflower_radio.domain.state import RadioState, Selection, Settings
+from sunflower_radio.domain.stations import Station
 
 logger = logging.getLogger("sunflower_radio")
 

@@ -8,8 +8,8 @@ plus small hand-built dicts for the edge cases (invalid ensemble, data services)
 import json
 from pathlib import Path
 
-from sunflower_radio.radio_cli import parse_stations
-from sunflower_radio.stations import Station
+from sunflower_radio.domain.stations import Station
+from sunflower_radio.infrastructure.outbound.radio_cli import parse_stations
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

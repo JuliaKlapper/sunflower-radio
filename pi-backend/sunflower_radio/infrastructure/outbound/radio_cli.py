@@ -20,8 +20,8 @@ import re
 from pathlib import Path
 from typing import Any, cast
 
-from sunflower_radio.ports import BoardError, ScanResult, Signal
-from sunflower_radio.stations import Station
+from sunflower_radio.application.ports import BoardError, ScanResult, Signal
+from sunflower_radio.domain.stations import Station
 
 # radio_cli v3.2.1 writes the full-scan result to this fixed filename in its
 # working directory (the --usage text claims "full_scan.json", but the shipped

@@ -17,12 +17,12 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from sunflower_radio.api import create_app
-from sunflower_radio.broadcaster import Broadcaster
-from sunflower_radio.dispatch import Dispatcher
-from sunflower_radio.radio_cli import RadioCli
-from sunflower_radio.state import RadioState
-from sunflower_radio.stations import Station
+from sunflower_radio.application.dispatch import Dispatcher
+from sunflower_radio.domain.state import RadioState
+from sunflower_radio.domain.stations import Station
+from sunflower_radio.infrastructure.inbound.api import create_app
+from sunflower_radio.infrastructure.outbound.broadcaster import Broadcaster
+from sunflower_radio.infrastructure.outbound.radio_cli import RadioCli
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FAKE = FIXTURES / "fake_radio_cli"
@@ -45,7 +45,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     state = make_state()
     broadcaster = Broadcaster()
     dispatcher = Dispatcher(state=state, board=RadioCli(path=str(FAKE)), publisher=broadcaster)
-    app = create_app(state=state, dispatcher=dispatcher, broadcaster=broadcaster)
+    app = create_app(state=state, dispatcher=dispatcher, feed=broadcaster)
     return TestClient(app)
 
 
@@ -115,10 +115,10 @@ def test_post_scan_concurrent_returns_409(client: TestClient) -> None:
     """A second /api/scan while one is already running returns 409 radio_busy."""
     from unittest.mock import AsyncMock, patch
 
-    from sunflower_radio.dispatch import RadioBusy
+    from sunflower_radio.application.dispatch import RadioBusy
 
     with patch(
-        "sunflower_radio.dispatch.Dispatcher.scan",
+        "sunflower_radio.application.dispatch.Dispatcher.scan",
         new_callable=AsyncMock,
         side_effect=RadioBusy("scan already in progress"),
     ):
@@ -137,7 +137,7 @@ async def test_events_stream_opens_with_the_current_state() -> None:
     state = make_state()
     broadcaster = Broadcaster()
     dispatcher = Dispatcher(state=state, board=RadioCli(path=str(FAKE)), publisher=broadcaster)
-    app = create_app(state=state, dispatcher=dispatcher, broadcaster=broadcaster)
+    app = create_app(state=state, dispatcher=dispatcher, feed=broadcaster)
 
     scope: MutableMapping[str, Any] = {
         "type": "http",

@@ -14,7 +14,7 @@ rotation, `KEY_ENTER` is the push button. Rotations are normalized to a single
 
 from collections.abc import AsyncIterator, Sequence
 
-from sunflower_radio.ports import ButtonEvent, Event, RotaryEvent
+from sunflower_radio.application.ports import ButtonEvent, Event, RotaryEvent
 
 # Raw Linux input-event constants (stable kernel ABI; mirrored here so this
 # module needs no evdev import). evdev.ecodes defines the same values.

@@ -7,7 +7,11 @@ board's " 0x" escape, which crash strict UTF-8; banner-only text payloads) are
 handled here and unit-tested cheaply.
 """
 
-from sunflower_radio.radio_cli import _extract_digrad, _parse_station_text, _signal_from_digrad
+from sunflower_radio.infrastructure.outbound.radio_cli import (
+    _extract_digrad,
+    _parse_station_text,
+    _signal_from_digrad,
+)
 
 
 def test_extract_digrad_parses_banner_prefixed_json() -> None:

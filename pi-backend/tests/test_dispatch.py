@@ -130,7 +130,7 @@ async def run_dispatch(
     monkeypatch.setenv("FAKE_RADIO_CLI_LOG", str(log))
     # scan_dir = the log's dir (tmp_path): the fake writes ensemblescan__.json
     # there and scan() reads it back from the same dir.
-    cli = RadioCli(path=str(FAKE), scan_dir=log.parent)
+    cli = RadioCli(path=str(FAKE), scan_dir=log.parent, stations_path=log.parent / "stations.json")
     dispatcher = Dispatcher(
         state=state,
         board=cli,

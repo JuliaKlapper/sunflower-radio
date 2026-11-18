@@ -41,7 +41,8 @@ def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Harness:
     monkeypatch.setenv("FAKE_RADIO_CLI_LOG", str(log))
     # scan_dir = tmp_path: the fake writes ensemblescan__.json there (its cwd),
     # and scan() reads it back from the same dir.
-    return Harness(cli=RadioCli(path=str(FAKE), scan_dir=tmp_path), log=log)
+    cli = RadioCli(path=str(FAKE), scan_dir=tmp_path, stations_path=tmp_path / "stations.json")
+    return Harness(cli=cli, log=log)
 
 
 def _station(compid: int, srvid: int, tune_idx: int) -> Station:
@@ -102,6 +103,18 @@ async def test_digrad_and_text_argv(harness: Harness) -> None:
     assert text == "Fachkräfte: Interview Martin Schütz"
 
 
+async def test_invalid_signal_reports_fic_zero(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An invalid ensemble's FIC_quality is noise: the wire signal forces it to 0.
+    capture = tmp_path / "digrad_invalid.txt"
+    capture.write_text(
+        (FIXTURES / "digrad_status.txt").read_text().replace('"valid": 1', '"valid": 0')
+    )
+    monkeypatch.setenv("FAKE_RADIO_CLI_DIGRAD", str(capture))
+    assert await harness.cli.read_signal() == {"fic": 0, "rssi": 50, "valid": False}
+
+
 async def test_nonzero_exit_is_surfaced(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FAKE_RADIO_CLI_RC", "7")
     with pytest.raises(BoardError):
@@ -111,12 +124,12 @@ async def test_nonzero_exit_is_surfaced(harness: Harness, monkeypatch: pytest.Mo
 def test_saved_stations_parses_the_cached_scan(tmp_path: Path) -> None:
     cache = tmp_path / "stations.json"
     cache.write_text((FIXTURES / "ensemble_scan.json").read_text())
-    cli = RadioCli(path=str(FAKE), stations_path=cache)
+    cli = RadioCli(path=str(FAKE), scan_dir=tmp_path, stations_path=cache)
     expected = parse_stations(json.loads(cache.read_text()))
     assert expected
     assert cli.saved_stations() == expected
 
 
 def test_saved_stations_is_empty_without_a_cache(tmp_path: Path) -> None:
-    cli = RadioCli(path=str(FAKE), stations_path=tmp_path / "missing.json")
+    cli = RadioCli(path=str(FAKE), scan_dir=tmp_path, stations_path=tmp_path / "missing.json")
     assert cli.saved_stations() == []

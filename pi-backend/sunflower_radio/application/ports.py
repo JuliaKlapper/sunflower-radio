@@ -109,10 +109,11 @@ class Subscription(Protocol):
 
     async def get(self) -> Snapshot: ...
 
+    def close(self) -> None:
+        """Stop receiving snapshots (on disconnect); idempotent."""
+
 
 class SnapshotFeed(Protocol):
     """Where a client subscribes to every published snapshot."""
 
     def subscribe(self) -> Subscription: ...
-
-    def unsubscribe(self, subscription: Subscription) -> None: ...

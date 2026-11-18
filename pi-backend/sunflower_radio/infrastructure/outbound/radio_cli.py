@@ -70,6 +70,11 @@ _STATION_TEXT_BANNERS = (
 )
 
 
+def _valid_ensembles(dabinfo: dict[str, Any]) -> list[dict[str, Any]]:
+    """The ensembles the board could decode; the others carry no usable services."""
+    return [e for e in dabinfo.get("ensembleList", []) if e["DigradStatus"]["valid"]]
+
+
 def parse_stations(dabinfo: dict[str, Any]) -> list[Station]:
     """Parse a `radio_cli -b D -u` capture into positionally-ided stations.
 
@@ -78,11 +83,8 @@ def parse_stations(dabinfo: dict[str, Any]) -> list[Station]:
     board's tuning triple.
     """
     stations: list[Station] = []
-    for ensemble in dabinfo.get("ensembleList", []):
+    for ensemble in _valid_ensembles(dabinfo):
         digrad = ensemble["DigradStatus"]
-        valid = bool(digrad["valid"])
-        if not valid:
-            continue
         tune_idx = digrad["tune_index"]
         for service in ensemble["DigitalServiceList"]["ServiceList"]:
             if service["AudioOrDataFlag"]:
@@ -94,9 +96,9 @@ def parse_stations(dabinfo: dict[str, Any]) -> list[Station]:
                     srvid=service["ServId"],
                     compid=service["ComponentList"][0]["comp_ID"],
                     tune_idx=tune_idx,
-                    fic=digrad["FIC_quality"] if valid else 0,
+                    fic=digrad["FIC_quality"],
                     rssi=digrad["rssi"],
-                    valid=valid,
+                    valid=True,
                 )
             )
     return stations
@@ -104,13 +106,10 @@ def parse_stations(dabinfo: dict[str, Any]) -> list[Station]:
 
 def _scan_result(dabinfo: dict[str, Any]) -> ScanResult:
     """The stations of a scan capture plus its ensemble counts for the log."""
-    ensembles = dabinfo.get("ensembleList", [])
     return ScanResult(
         stations=parse_stations(dabinfo),
-        ensembles=len(ensembles),
-        valid_fics=[
-            e["DigradStatus"]["FIC_quality"] for e in ensembles if e["DigradStatus"]["valid"]
-        ],
+        ensembles=len(dabinfo.get("ensembleList", [])),
+        valid_fics=[e["DigradStatus"]["FIC_quality"] for e in _valid_ensembles(dabinfo)],
     )
 
 
@@ -156,18 +155,14 @@ def _parse_station_text(raw: bytes) -> str | None:
 class RadioCli:
     """Async wrapper around the uGreen `radio_cli` board CLI; implements `ports.Board`."""
 
-    def __init__(
-        self, path: str, scan_dir: Path | None = None, stations_path: Path | None = None
-    ) -> None:
+    def __init__(self, path: str, scan_dir: Path, stations_path: Path) -> None:
         self._path = path
         # `scan()` runs radio_cli here (so its ensemblescan__.json lands in a
-        # known, writable place) and reads the result back. Defaults to the home
-        # dir of the running user (the service runs as root → /root).
-        self._scan_dir = scan_dir if scan_dir is not None else Path.home()
+        # known, writable place) and reads the result back.
+        self._scan_dir = scan_dir
         # The cached scan read at startup (README: `cp ensemblescan__.json`).
-        self._stations_path = (
-            stations_path if stations_path is not None else Path.home() / "stations.json"
-        )
+        # Both paths come from `__main__`, the one place that names them.
+        self._stations_path = stations_path
 
     async def boot(self) -> None:
         """Load DAB firmware + boot, analog (built-in DAC) output."""

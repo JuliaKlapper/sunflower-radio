@@ -10,7 +10,6 @@ handled here and unit-tested cheaply.
 from sunflower_radio.infrastructure.outbound.radio_cli import (
     _extract_digrad,
     _parse_station_text,
-    _signal_from_digrad,
 )
 
 
@@ -27,11 +26,6 @@ def test_extract_digrad_parses_banner_prefixed_json() -> None:
         "FIC_quality": 63,
         "tune_index": 2,
     }
-
-
-def test_signal_forces_fic_to_zero_when_invalid() -> None:
-    signal = _signal_from_digrad({"valid": 0, "FIC_quality": 42, "rssi": 51})
-    assert signal == {"fic": 0, "rssi": 51, "valid": False}
 
 
 def test_parse_station_text_decodes_ebu_latin_and_filters_banners() -> None:

@@ -128,7 +128,7 @@ def create_app(
                 snapshot = await subscription.get()
                 yield {"event": "state", "data": json.dumps(snapshot)}
         finally:
-            feed.unsubscribe(subscription)
+            subscription.close()
 
     # Mount the exported UI last so every /api/* route is matched first;
     # tolerate a missing build in dev (the web app is scaffolded in Phase 7).

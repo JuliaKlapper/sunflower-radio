@@ -19,8 +19,8 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 const DEFAULT_HUE = 330;
 
 // The single-screen sunflower control panel. The SSE stream is the one
-// source of truth for the live state; the station *list* is fetched once and
-// again after a rescan (it isn't carried on the state snapshot). Every control
+// source of truth for the live state; the station *list* is fetched on each stream
+// (re)connect and after a rescan (it isn't carried on the state snapshot). Every control
 // commits through the typed api client and converges back via the stream.
 export default function Home() {
   const { state, connected } = useStateStream();
@@ -28,13 +28,16 @@ export default function Home() {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Load the list on every stream (re)connect, not only on mount: a load that
+  // failed while the Pi restarted would otherwise never retry.
   useEffect(() => {
+    if (!connected) return;
     getStations()
       .then(setStations)
       .catch(() => {
-        // first-load station list is best-effort; the stream still drives state
+        // best-effort; the next reconnect retries, the stream still drives state
       });
-  }, []);
+  }, [connected]);
 
   const selectedId = state?.station?.id ?? null;
   const volume = state?.volume ?? 0;

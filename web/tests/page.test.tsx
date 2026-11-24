@@ -232,7 +232,26 @@ describe('Home', () => {
     expect(api.setStation).toHaveBeenCalledWith(1);
   });
 
+  it('reloads the station list when the stream reconnects after a failed load', async () => {
+    // The first load fails (the Pi is restarting); the stream then drops and
+    // reconnects once the Pi is back, which must bring the list back.
+    api.getStations.mockRejectedValueOnce(new Error('offline'));
+    streamRef.current = { state: null, connected: true };
+    const { rerender } = render(<Home />);
+    await waitFor(() => expect(api.getStations).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('station-row-0')).toBeNull();
+
+    streamRef.current = { state: null, connected: false };
+    rerender(<Home />);
+    streamRef.current = { state: null, connected: true };
+    rerender(<Home />);
+
+    expect(await screen.findByTestId('station-row-0')).toHaveTextContent('Alpha');
+    expect(api.getStations).toHaveBeenCalledTimes(2);
+  });
+
   it('Rescan shows the overlay, then reloads the station list', async () => {
+    streamRef.current = { state: null, connected: true };
     render(<Home />);
     await screen.findByTestId('dot-0'); // initial list loaded
     expect(screen.queryByTestId('scanning-overlay')).toBeNull();

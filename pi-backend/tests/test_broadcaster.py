@@ -12,7 +12,7 @@ import asyncio
 
 import pytest
 
-from sunflower_radio.broadcaster import Broadcaster
+from sunflower_radio.infrastructure.outbound.broadcaster import Broadcaster
 
 # ---------------------------------------------------------------------------
 # Phase 6 — basic fan-out
@@ -32,11 +32,12 @@ async def test_publish_fans_one_identical_snapshot_to_every_subscriber() -> None
         assert received == snapshot
 
 
-async def test_unsubscribe_stops_delivery() -> None:
+async def test_close_stops_delivery() -> None:
     broadcaster = Broadcaster()
     staying = broadcaster.subscribe()
     leaving = broadcaster.subscribe()
-    broadcaster.unsubscribe(leaving)
+    leaving.close()
+    leaving.close()  # idempotent: a second close is harmless
 
     await broadcaster.publish({"volume": 10, "station": None, "advisory": None})
 

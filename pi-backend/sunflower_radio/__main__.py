@@ -1,43 +1,32 @@
-"""Composition root for the sunflower-radio service.
+"""Composition root for the sunflower-radio service: build the objects, wire them, run.
 
-Wires the async core AND the HTTP/SSE layer into one `asyncio` process: it
-resolves the `radio_cli` path, restores persisted volume + selection,
-reconciles the selection against the cached station list via the helper
-(ServId → Label → fall back to index 0 + advisory) BEFORE tuning, boots the board,
-applies the restored state, then runs the rotary event loop and the FastAPI/SSE
-server concurrently. A missing/empty station list boots into the "no stations —
-rescan" state rather than crashing. SIGTERM/SIGINT trigger a graceful board
-shutdown + settings save (the systemd `ExecStop=radio_cli -k` is a backstop).
+This is the one module that knows every concrete adapter. It builds `RadioCli`
+(the `Board`), `JsonSettingsStore`, `Broadcaster` and `EvdevEventSource`, hands
+them to the core, which only knows the `ports` Protocols, and runs the knob loop,
+the signal poll and the FastAPI/SSE server in one `asyncio` process.
 
-Both surfaces (knob + HTTP) mutate state through the single `Dispatcher`, which
-broadcasts every change to all SSE clients (server-authoritative convergence).
-A multi-second `scan()` runs on the `RadioCli` subprocess seam, so it never blocks
-rotary input or other SSE clients.
+It holds no radio logic: restoring volume + station, reconciling and
+booting the board is `Dispatcher.start()`; saving and silencing the board on
+SIGTERM/SIGINT is `Dispatcher.stop()` (the systemd `ExecStop=radio_cli -k` is
+a backstop). Only the env/path policy for the concrete adapters lives here.
 
-This module is the only place that touches the Linux-only `EvdevEventSource`; the
-event loop runs on the Pi (verified by the Phase-5 manual rotary smoke).
+This module is the only place that touches the Linux-only `EvdevEventSource`.
 """
 
 import asyncio
-import json
 import logging
 import os
 from pathlib import Path
 
 import uvicorn
 
-from sunflower_radio.api import create_app
-from sunflower_radio.broadcaster import Broadcaster
-from sunflower_radio.dispatch import Dispatcher
-from sunflower_radio.events import EvdevEventSource
-from sunflower_radio.radio_cli import RadioCli
-from sunflower_radio.settings import (
-    DEFAULT_SETTINGS_PATH,
-    Settings,
-    load_settings,
-)
-from sunflower_radio.state import RadioState
-from sunflower_radio.stations import parse_stations
+from sunflower_radio.application.dispatch import Dispatcher
+from sunflower_radio.domain.state import RadioState
+from sunflower_radio.infrastructure.inbound.api import create_app
+from sunflower_radio.infrastructure.inbound.events import EvdevEventSource
+from sunflower_radio.infrastructure.outbound.broadcaster import Broadcaster
+from sunflower_radio.infrastructure.outbound.radio_cli import RadioCli
+from sunflower_radio.infrastructure.outbound.settings import JsonSettingsStore
 
 # The stable symlink confirmed in Phase 1 (→ radio_cli_v3.2.1); a single
 # hardcoded default, overridable for dev/test via RADIO_CLI_PATH.
@@ -75,63 +64,31 @@ def resolve_port() -> int:
     return int(os.environ.get("SUNFLOWER_PORT", str(DEFAULT_PORT)))
 
 
-def _load_stations(path: Path) -> RadioState:
-    """Parse the cached station list, tolerating an absent/empty file."""
-    if not path.exists():
-        logger.warning("no station cache at %s — booting the no-stations state", path)
-        return RadioState(stations=[])
-    state = RadioState(stations=parse_stations(json.loads(path.read_text())))
-    logger.info("loaded %d stations from %s", len(state.stations), path)
-    return state
-
-
-async def _startup(state: RadioState, cli: RadioCli, settings: Settings) -> None:
-    """Boot the board and apply the restored, reconciled state before tuning."""
-    state.volume = settings.volume
-    state.reconcile(settings.selection)
-    if state.advisory is not None:
-        logger.warning("reconcile advisory: %s", state.advisory)
-    logger.info("booting board; restoring volume %d%% (raw %d)", state.volume, state.raw_volume)
-    await cli.boot()
-    await cli.set_volume(state.raw_volume)
-    station = state.current_station
-    if station is not None:
-        logger.info("tuning to #%d %s", station.id, station.name)
-        await cli.tune(station.compid, station.srvid, station.tune_idx)
-
-
-async def _shutdown(dispatcher: Dispatcher, cli: RadioCli) -> None:
-    """Persist the current selection + volume, then silence the board."""
-    logger.info("shutting down: saving settings and stopping board")
-    dispatcher.save_settings()
-    await cli.shutdown()
-
-
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    cli = RadioCli(path=resolve_radio_cli_path(), scan_dir=DEFAULT_STATIONS_PATH.parent)
-    settings = load_settings()
-    state = _load_stations(DEFAULT_STATIONS_PATH)
-
-    await _startup(state, cli, settings)
-
+    board = RadioCli(
+        path=resolve_radio_cli_path(),
+        scan_dir=DEFAULT_STATIONS_PATH.parent,
+        stations_path=DEFAULT_STATIONS_PATH,
+    )
     broadcaster = Broadcaster()
+    state = RadioState(stations=[])
     dispatcher = Dispatcher(
         state=state,
-        radio_cli=cli,
-        broadcaster=broadcaster,
-        settings_path=DEFAULT_SETTINGS_PATH,
-        restored=settings,
+        board=board,
+        publisher=broadcaster,
+        settings_store=JsonSettingsStore(),
     )
     app = create_app(
         state=state,
         dispatcher=dispatcher,
-        broadcaster=broadcaster,
+        feed=broadcaster,
         static_dir=resolve_static_dir(),
     )
     config = uvicorn.Config(app, host=DEFAULT_HOST, port=resolve_port(), log_level="info")
     server = uvicorn.Server(config)
 
+    await dispatcher.start()
     # uvicorn owns SIGTERM/SIGINT: it flips should_exit and serve() returns; our
     # graceful board shutdown + settings save then runs in the finally. The
     # systemd ExecStop=radio_cli -k is a backstop if that path is ever skipped.
@@ -143,7 +100,7 @@ async def main() -> None:
     finally:
         rotary.cancel()
         poll.cancel()
-        await _shutdown(dispatcher, cli)
+        await dispatcher.stop()
 
 
 if __name__ == "__main__":

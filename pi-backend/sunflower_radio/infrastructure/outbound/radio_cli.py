@@ -1,4 +1,4 @@
-"""RadioCli — the async subprocess seam over the proprietary `radio_cli` board.
+"""RadioCli — the `Board` adapter over the proprietary `radio_cli` board.
 
 A faithful translator: each method maps to one `radio_cli` invocation with the
 exact flags the board expects, run via `asyncio.create_subprocess_exec` so a
@@ -8,6 +8,10 @@ takes the binary `path` (pure DI) so tests can point it at the fake.
 Volume is spoken in the board's native raw 0-63 range; the 0-100→0-63
 conversion lives above this seam in RadioState. No `sudo` is ever prepended —
 that was the legacy bug.
+
+It is also the anti-corruption layer: board JSON, banners and EBU Latin bytes
+become core types (`Station`, `ScanResult`, `Signal`) here, and a non-zero exit
+becomes `BoardError`, so nothing above this file knows the board's formats.
 """
 
 import asyncio
@@ -15,6 +19,9 @@ import json
 import re
 from pathlib import Path
 from typing import Any, cast
+
+from sunflower_radio.application.ports import BoardError, ScanResult, Signal
+from sunflower_radio.domain.stations import Station
 
 # radio_cli v3.2.1 writes the full-scan result to this fixed filename in its
 # working directory (the --usage text claims "full_scan.json", but the shipped
@@ -63,6 +70,59 @@ _STATION_TEXT_BANNERS = (
 )
 
 
+def _valid_ensembles(dabinfo: dict[str, Any]) -> list[dict[str, Any]]:
+    """The ensembles the board could decode; the others carry no usable services."""
+    return [e for e in dabinfo.get("ensembleList", []) if e["DigradStatus"]["valid"]]
+
+
+def parse_stations(dabinfo: dict[str, Any]) -> list[Station]:
+    """Parse a `radio_cli -b D -u` capture into positionally-ided stations.
+
+    A faithful port of the legacy `read_stations` parse: walk every *valid*
+    ensemble, keep its audio services (skip data services), and carry the
+    board's tuning triple.
+    """
+    stations: list[Station] = []
+    for ensemble in _valid_ensembles(dabinfo):
+        digrad = ensemble["DigradStatus"]
+        tune_idx = digrad["tune_index"]
+        for service in ensemble["DigitalServiceList"]["ServiceList"]:
+            if service["AudioOrDataFlag"]:
+                continue  # data service, not audio
+            stations.append(
+                Station(
+                    id=len(stations),
+                    name=service["Label"],
+                    srvid=service["ServId"],
+                    compid=service["ComponentList"][0]["comp_ID"],
+                    tune_idx=tune_idx,
+                    fic=digrad["FIC_quality"],
+                    rssi=digrad["rssi"],
+                    valid=True,
+                )
+            )
+    return stations
+
+
+def _scan_result(dabinfo: dict[str, Any]) -> ScanResult:
+    """The stations of a scan capture plus its ensemble counts for the log."""
+    return ScanResult(
+        stations=parse_stations(dabinfo),
+        ensembles=len(dabinfo.get("ensembleList", [])),
+        valid_fics=[e["DigradStatus"]["FIC_quality"] for e in _valid_ensembles(dabinfo)],
+    )
+
+
+def _signal_from_digrad(digrad: dict[str, Any]) -> Signal:
+    """Normalize a raw DigradStatus into the wire signal (FIC 0 when invalid)."""
+    valid = bool(digrad["valid"])
+    return {
+        "fic": digrad["FIC_quality"] if valid else 0,
+        "rssi": digrad["rssi"],
+        "valid": valid,
+    }
+
+
 def _extract_digrad(text: str) -> dict[str, Any]:
     """Parse a `radio_cli -d -j` capture into its `DigradStatus` object.
 
@@ -93,14 +153,16 @@ def _parse_station_text(raw: bytes) -> str | None:
 
 
 class RadioCli:
-    """Async wrapper around the uGreen `radio_cli` board CLI."""
+    """Async wrapper around the uGreen `radio_cli` board CLI; implements `ports.Board`."""
 
-    def __init__(self, path: str, scan_dir: Path | None = None) -> None:
+    def __init__(self, path: str, scan_dir: Path, stations_path: Path) -> None:
         self._path = path
         # `scan()` runs radio_cli here (so its ensemblescan__.json lands in a
-        # known, writable place) and reads the result back. Defaults to the home
-        # dir of the running user (the service runs as root → /root).
-        self._scan_dir = scan_dir if scan_dir is not None else Path.home()
+        # known, writable place) and reads the result back.
+        self._scan_dir = scan_dir
+        # The cached scan read at startup (README: `cp ensemblescan__.json`).
+        # Both paths come from `__main__`, the one place that names them.
+        self._stations_path = stations_path
 
     async def boot(self) -> None:
         """Load DAB firmware + boot, analog (built-in DAC) output."""
@@ -114,12 +176,14 @@ class RadioCli:
         """Set volume in the board's native 0-63 range."""
         await self._run("-l", str(raw_0_63))
 
-    async def tune(self, compid: int, srvid: int, tune_idx: int) -> None:
+    async def tune(self, station: Station) -> None:
         """Tune to a service: component id, service id, ensemble tune index."""
-        await self._run("-c", str(compid), "-e", str(srvid), "-f", str(tune_idx), "-p")
+        await self._run(
+            "-c", str(station.compid), "-e", str(station.srvid), "-f", str(station.tune_idx), "-p"
+        )
 
-    async def scan(self) -> dict[str, Any]:
-        """Full ensemble scan (reboots the board, ~30s); returns the parsed JSON.
+    async def scan(self) -> ScanResult:
+        """Full ensemble scan (reboots the board, ~30s); returns the parsed stations.
 
         radio_cli writes the result to `ensemblescan__.json` in its working dir
         (NOT stdout), so we run it in `scan_dir` and read the file back. A
@@ -127,11 +191,17 @@ class RadioCli:
         the scan completes, so it is deliberately omitted.
         """
         await self._run("-b", "D", "-u", cwd=self._scan_dir)
-        return cast(dict[str, Any], json.loads((self._scan_dir / _SCAN_FILENAME).read_text()))
+        return _scan_result(json.loads((self._scan_dir / _SCAN_FILENAME).read_text()))
 
-    async def digrad_status(self) -> dict[str, Any]:
-        """Read the live DigradStatus of the currently-tuned ensemble (`-d -j`)."""
-        return _extract_digrad(await self._run("-d", "-j"))
+    async def read_signal(self) -> Signal:
+        """Read the live signal of the currently-tuned ensemble (`-d -j`)."""
+        return _signal_from_digrad(_extract_digrad(await self._run("-d", "-j")))
+
+    def saved_stations(self) -> list[Station]:
+        """Parse the cached scan; an absent file is a never-scanned Pi, not an error."""
+        if not self._stations_path.exists():
+            return []
+        return parse_stations(json.loads(self._stations_path.read_text()))
 
     async def station_text(self) -> str | None:
         """Read the live now-playing text (`-D`), decoded defensively; None if empty."""
@@ -143,7 +213,7 @@ class RadioCli:
         return (await self._run_bytes(*args, cwd=cwd)).decode()
 
     async def _run_bytes(self, *args: str, cwd: Path | None = None) -> bytes:
-        """Run the board CLI and return raw stdout bytes (for the EBU Latin decode)."""
+        """Run the board CLI and return raw stdout bytes; `BoardError` on a non-zero exit."""
         proc = await asyncio.create_subprocess_exec(
             self._path,
             *args,
@@ -155,7 +225,7 @@ class RadioCli:
         )
         stdout, stderr = await proc.communicate()
         if proc.returncode != 0:
-            raise RuntimeError(
+            raise BoardError(
                 f"radio_cli {' '.join(args)} exited {proc.returncode}: "
                 f"{stderr.decode(errors='replace').strip()}"
             )

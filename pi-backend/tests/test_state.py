@@ -10,9 +10,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sunflower_radio.dispatch import Dispatcher
-from sunflower_radio.state import RadioState, Selection
-from sunflower_radio.stations import Station
+from sunflower_radio.domain.state import RadioState, Selection
+from sunflower_radio.domain.stations import Station
 
 
 def make_stations() -> list[Station]:
@@ -105,8 +104,8 @@ def test_snapshot_includes_signal_and_text() -> None:
     assert fresh["signal"] is None
     assert fresh["stationText"] is None
     assert fresh["recentTexts"] == []
-    # Set values surface on the snapshot; FIC is forced to 0 when valid is 0.
-    state.signal = Dispatcher._signal_from_digrad({"valid": 0, "FIC_quality": 42, "rssi": 51})
+    # Set values surface on the snapshot.
+    state.signal = {"fic": 0, "rssi": 51, "valid": False}
     state.station_text = "The Weeknd – Blinding Lights"
     snap = state.snapshot()
     assert snap["signal"] == {"fic": 0, "rssi": 51, "valid": False}

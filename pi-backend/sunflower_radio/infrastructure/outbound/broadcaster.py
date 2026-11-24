@@ -1,4 +1,7 @@
-"""The SSE broadcaster: fan one server-authoritative snapshot out to every client.
+"""The SSE broadcaster: one snapshot to every client.
+
+Implements two ports: `ports.Publisher` (the core writes) and
+`ports.SnapshotFeed` (the SSE endpoint reads); `_Slot` is its `Subscription`.
 
 Every mutation — rotary OR HTTP, from any client — updates the single in-memory
 `RadioState`, then `publish()` fans out one identical snapshot to *all*
@@ -18,11 +21,11 @@ losslessly.
 
 import asyncio
 import logging
-from typing import Any
+from collections.abc import Callable
+
+from sunflower_radio.application.ports import Snapshot
 
 logger = logging.getLogger("sunflower_radio")
-
-Snapshot = dict[str, Any]
 
 # How long (seconds) publish() waits for a subscriber's slot to be consumed
 # before considering that client dead and dropping it.
@@ -32,9 +35,10 @@ _WRITE_TIMEOUT = 5.0
 class _Slot:
     """A size-1 mailbox: the latest snapshot wins; older ones are overwritten."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_close: Callable[["_Slot"], None]) -> None:
         self._snapshot: Snapshot | None = None
         self._ready = asyncio.Event()
+        self._on_close = on_close
 
     def put(self, snapshot: Snapshot) -> None:
         """Overwrite any pending snapshot and signal the waiter."""
@@ -50,6 +54,10 @@ class _Slot:
         self._snapshot = None
         return snapshot
 
+    def close(self) -> None:
+        """Leave the broadcaster (on disconnect); idempotent if already gone."""
+        self._on_close(self)
+
     @property
     def has_pending(self) -> bool:
         return self._ready.is_set()
@@ -64,13 +72,9 @@ class Broadcaster:
 
     def subscribe(self) -> _Slot:
         """Register a new client and return the slot its SSE loop drains."""
-        slot = _Slot()
+        slot = _Slot(on_close=self._slots.discard)
         self._slots.add(slot)
         return slot
-
-    def unsubscribe(self, slot: _Slot) -> None:
-        """Drop a client (on disconnect); idempotent if already gone."""
-        self._slots.discard(slot)
 
     @property
     def subscriber_count(self) -> int:

@@ -10,8 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from sunflower_radio.settings import Settings, load_settings, save_settings
-from sunflower_radio.state import Selection
+from sunflower_radio.domain.state import Selection, Settings
+from sunflower_radio.infrastructure.outbound.settings import (
+    JsonSettingsStore,
+    load_settings,
+    save_settings,
+)
 
 
 def test_absent_file_yields_defaults(tmp_path: Path) -> None:
@@ -84,3 +88,20 @@ def test_save_flushes_to_disk_before_replacing(
     save_settings(Settings(volume=30), path)
     assert calls[:2] == ["fsync", "replace"]
     assert load_settings(path).volume == 30
+
+
+def test_json_store_round_trips_through_its_file(tmp_path: Path) -> None:
+    # The SettingsStore adapter the dispatcher sees in production.
+    store = JsonSettingsStore(tmp_path / "settings.json")
+    assert store.load() == Settings()
+    store.save(Settings(volume=30, selection=Selection(srvid=7, label="X")))
+    assert JsonSettingsStore(tmp_path / "settings.json").load() == Settings(
+        volume=30, selection=Selection(srvid=7, label="X")
+    )
+
+
+def test_json_store_raises_oserror_when_the_write_fails(tmp_path: Path) -> None:
+    # The port promises OSError, which the dispatcher logs instead of crashing.
+    store = JsonSettingsStore(tmp_path / "missing-dir" / "settings.json")
+    with pytest.raises(OSError):
+        store.save(Settings(volume=30))

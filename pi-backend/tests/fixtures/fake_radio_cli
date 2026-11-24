@@ -11,7 +11,8 @@ Behaviour:
   `ensemblescan__.json` in the current working directory — exactly what the real
   `radio_cli -b D -u` does (it writes a file, NOT stdout).
 - On a live signal read (`-d` present), print the sibling `digrad_status.txt`
-  (banner lines + a JSON object) to stdout, mirroring `radio_cli -d -j`.
+  (banner lines + a JSON object) to stdout, mirroring `radio_cli -d -j`;
+  `$FAKE_RADIO_CLI_DIGRAD` names another capture to print instead.
 - On a station-text read (`-D` present), print the sibling `station_text.txt`
   bytes (banner preamble + a CP1252 label line) to stdout, mirroring `radio_cli -D`.
 - Exit 0, unless `$FAKE_RADIO_CLI_RC` is set, in which case exit with that code
@@ -39,7 +40,8 @@ if "-u" in argv:
     (Path.cwd() / "ensemblescan__.json").write_text((fixtures / "ensemble_scan.json").read_text())
 
 if "-d" in argv:
-    sys.stdout.write((fixtures / "digrad_status.txt").read_text())
+    digrad = os.environ.get("FAKE_RADIO_CLI_DIGRAD", fixtures / "digrad_status.txt")
+    sys.stdout.write(Path(digrad).read_text())
 
 if "-D" in argv:
     sys.stdout.flush()

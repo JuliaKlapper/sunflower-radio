@@ -13,7 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from sunflower_radio.radio_cli import RadioCli
+from sunflower_radio.application.ports import BoardError
+from sunflower_radio.domain.stations import Station
+from sunflower_radio.infrastructure.outbound.radio_cli import RadioCli, parse_stations
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FAKE = FIXTURES / "fake_radio_cli"
@@ -39,7 +41,12 @@ def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Harness:
     monkeypatch.setenv("FAKE_RADIO_CLI_LOG", str(log))
     # scan_dir = tmp_path: the fake writes ensemblescan__.json there (its cwd),
     # and scan() reads it back from the same dir.
-    return Harness(cli=RadioCli(path=str(FAKE), scan_dir=tmp_path), log=log)
+    cli = RadioCli(path=str(FAKE), scan_dir=tmp_path, stations_path=tmp_path / "stations.json")
+    return Harness(cli=cli, log=log)
+
+
+def _station(compid: int, srvid: int, tune_idx: int) -> Station:
+    return Station(id=0, name="X", srvid=srvid, compid=compid, tune_idx=tune_idx)
 
 
 async def test_boot_passes_dab_analog_flags(harness: Harness) -> None:
@@ -58,7 +65,7 @@ async def test_set_volume_passes_raw_level(harness: Harness) -> None:
 
 
 async def test_tune_passes_component_service_index(harness: Harness) -> None:
-    await harness.cli.tune(compid=49186, srvid=3771797692, tune_idx=2)
+    await harness.cli.tune(_station(compid=49186, srvid=3771797692, tune_idx=2))
     assert harness.calls() == [["-c", "49186", "-e", "3771797692", "-f", "2", "-p"]]
 
 
@@ -66,34 +73,63 @@ async def test_no_invocation_is_prefixed_with_sudo(harness: Harness) -> None:
     await harness.cli.boot()
     await harness.cli.shutdown()
     await harness.cli.set_volume(10)
-    await harness.cli.tune(compid=1, srvid=2, tune_idx=3)
+    await harness.cli.tune(_station(compid=1, srvid=2, tune_idx=3))
     assert all("sudo" not in call for call in harness.calls())
 
 
-async def test_scan_passes_full_ensemble_flags_and_returns_file_json(
+async def test_scan_passes_full_ensemble_flags_and_returns_file_stations(
     harness: Harness,
 ) -> None:
     # radio_cli writes the scan to ensemblescan__.json (not stdout) and the `-k`
     # that aborts the scan is dropped.
     result = await harness.cli.scan()
     assert harness.calls() == [["-b", "D", "-u"]]
-    expected = json.loads((FIXTURES / "ensemble_scan.json").read_text())
-    assert result == expected
+    dabinfo = json.loads((FIXTURES / "ensemble_scan.json").read_text())
+    assert result.stations == parse_stations(dabinfo)
+    assert result.ensembles == len(dabinfo["ensembleList"])
+    assert len(result.valid_fics) == sum(
+        1 for e in dabinfo["ensembleList"] if e["DigradStatus"]["valid"]
+    )
 
 
 async def test_digrad_and_text_argv(harness: Harness) -> None:
     # The live-read seams: exact flags, and the parsed/decoded results from the
     # committed digrad_status.txt / station_text.txt fixtures.
-    status = await harness.cli.digrad_status()
+    signal = await harness.cli.read_signal()
     text = await harness.cli.station_text()
     assert harness.calls() == [["-d", "-j"], ["-D", "-z", "5"]]
-    assert status["FIC_quality"] == 63
-    assert status["valid"] == 1
+    assert signal == {"fic": 63, "rssi": 50, "valid": True}
     # The escaped EBU Latin bytes decode to umlauts; banner lines are filtered out.
     assert text == "Fachkräfte: Interview Martin Schütz"
 
 
+async def test_invalid_signal_reports_fic_zero(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An invalid ensemble's FIC_quality is noise: the wire signal forces it to 0.
+    capture = tmp_path / "digrad_invalid.txt"
+    capture.write_text(
+        (FIXTURES / "digrad_status.txt").read_text().replace('"valid": 1', '"valid": 0')
+    )
+    monkeypatch.setenv("FAKE_RADIO_CLI_DIGRAD", str(capture))
+    assert await harness.cli.read_signal() == {"fic": 0, "rssi": 50, "valid": False}
+
+
 async def test_nonzero_exit_is_surfaced(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FAKE_RADIO_CLI_RC", "7")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(BoardError):
         await harness.cli.boot()
+
+
+def test_saved_stations_parses_the_cached_scan(tmp_path: Path) -> None:
+    cache = tmp_path / "stations.json"
+    cache.write_text((FIXTURES / "ensemble_scan.json").read_text())
+    cli = RadioCli(path=str(FAKE), scan_dir=tmp_path, stations_path=cache)
+    expected = parse_stations(json.loads(cache.read_text()))
+    assert expected
+    assert cli.saved_stations() == expected
+
+
+def test_saved_stations_is_empty_without_a_cache(tmp_path: Path) -> None:
+    cli = RadioCli(path=str(FAKE), scan_dir=tmp_path, stations_path=tmp_path / "missing.json")
+    assert cli.saved_stations() == []

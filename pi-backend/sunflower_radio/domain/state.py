@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from sunflower_radio.stations import Station
+from sunflower_radio.domain.stations import Station
 
 _HARDWARE_MAX = 63  # the built-in DAC's raw volume ceiling (radio_cli -l 0..63)
 
@@ -33,6 +33,9 @@ _RECENT_KEPT = _RECENT_SHOWN + 1
 # returns only its banner, and stations pause between texts.
 _TEXT_GRACE = timedelta(minutes=3)
 
+# A fresh Pi (no settings saved yet) starts at this volume.
+DEFAULT_VOLUME = 70
+
 
 @dataclass(frozen=True)
 class Selection:
@@ -45,6 +48,14 @@ class Selection:
     def of(cls, station: Station | None) -> "Selection | None":
         """The selection that identifies a station, or None for no station."""
         return None if station is None else cls(srvid=station.srvid, label=station.name)
+
+
+@dataclass
+class Settings:
+    """What survives a restart: volume and the selected station (no I2S keys)."""
+
+    volume: int = DEFAULT_VOLUME
+    selection: Selection | None = None
 
 
 @dataclass(frozen=True)

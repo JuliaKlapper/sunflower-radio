@@ -1,7 +1,7 @@
 """The FastAPI HTTP + SSE layer.
 
 `create_app` wires the routes over an already-composed `RadioState` + `Dispatcher`
-+ `Broadcaster` (the composition root in `__main__` owns the hardware/event loop).
++ `SnapshotFeed` (the composition root in `__main__` owns the hardware/event loop).
 Keeping hardware out of `create_app` lets the integration tests drive the whole
 app via `TestClient` against the fake `radio_cli` with no board and no lifespan.
 
@@ -34,9 +34,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from sunflower_radio.broadcaster import Broadcaster
-from sunflower_radio.dispatch import Dispatcher, RadioBusy, StationNotFound
-from sunflower_radio.state import RadioState
+from sunflower_radio.application.dispatch import Dispatcher, RadioBusy, StationNotFound
+from sunflower_radio.application.ports import BoardError, SnapshotFeed
+from sunflower_radio.domain.state import RadioState
 
 logger = logging.getLogger("sunflower_radio")
 
@@ -63,10 +63,10 @@ def _error(status_code: int, code: str, message: str) -> JSONResponse:
 def create_app(
     state: RadioState,
     dispatcher: Dispatcher,
-    broadcaster: Broadcaster,
+    feed: SnapshotFeed,
     static_dir: Path | None = None,
 ) -> FastAPI:
-    """Build the FastAPI app over an already-composed state/dispatcher/broadcaster."""
+    """Build the FastAPI app over an already-composed state/dispatcher/feed."""
     app = FastAPI(title="sunflower-radio", docs_url=None, redoc_url=None)
 
     @app.exception_handler(RequestValidationError)
@@ -82,9 +82,8 @@ def create_app(
     async def _on_radio_busy(_: Request, exc: RadioBusy) -> JSONResponse:
         return _error(409, "radio_busy", str(exc))
 
-    @app.exception_handler(RuntimeError)
-    async def _on_radio_error(_: Request, exc: RuntimeError) -> JSONResponse:
-        # RadioCli raises RuntimeError when the board CLI exits non-zero.
+    @app.exception_handler(BoardError)
+    async def _on_radio_error(_: Request, exc: BoardError) -> JSONResponse:
         logger.error("radio_cli error: %s", exc)
         return _error(503, "radio_unavailable", str(exc))
 
@@ -120,16 +119,16 @@ def create_app(
         return EventSourceResponse(_event_stream(request))
 
     async def _event_stream(request: Request) -> AsyncIterator[dict[str, str]]:
-        slot = broadcaster.subscribe()
+        subscription = feed.subscribe()
         try:
             # Send the current state immediately so a fresh client converges at once
             # (also the resync path after EventSource auto-reconnects).
             yield {"event": "state", "data": json.dumps(state.snapshot())}
             while True:
-                snapshot = await slot.get()
+                snapshot = await subscription.get()
                 yield {"event": "state", "data": json.dumps(snapshot)}
         finally:
-            broadcaster.unsubscribe(slot)
+            subscription.close()
 
     # Mount the exported UI last so every /api/* route is matched first;
     # tolerate a missing build in dev (the web app is scaffolded in Phase 7).

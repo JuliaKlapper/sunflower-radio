@@ -17,12 +17,12 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from sunflower_radio.api import create_app
-from sunflower_radio.broadcaster import Broadcaster
-from sunflower_radio.dispatch import Dispatcher
-from sunflower_radio.radio_cli import RadioCli
-from sunflower_radio.state import RadioState
-from sunflower_radio.stations import Station
+from sunflower_radio.application.dispatch import Dispatcher
+from sunflower_radio.domain.state import RadioState
+from sunflower_radio.domain.stations import Station
+from sunflower_radio.infrastructure.inbound.api import create_app
+from sunflower_radio.infrastructure.outbound.broadcaster import Broadcaster
+from sunflower_radio.infrastructure.outbound.radio_cli import RadioCli
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FAKE = FIXTURES / "fake_radio_cli"
@@ -39,15 +39,18 @@ def make_state() -> RadioState:
     return state
 
 
+def _board(tmp_path: Path) -> RadioCli:
+    # tmp_path, never the home dir: a scan makes the fake write ensemblescan__.json there.
+    return RadioCli(path=str(FAKE), scan_dir=tmp_path, stations_path=tmp_path / "stations.json")
+
+
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("FAKE_RADIO_CLI_LOG", str(tmp_path / "argv.log"))
     state = make_state()
     broadcaster = Broadcaster()
-    dispatcher = Dispatcher(
-        state=state, radio_cli=RadioCli(path=str(FAKE)), broadcaster=broadcaster
-    )
-    app = create_app(state=state, dispatcher=dispatcher, broadcaster=broadcaster)
+    dispatcher = Dispatcher(state=state, board=_board(tmp_path), publisher=broadcaster)
+    app = create_app(state=state, dispatcher=dispatcher, feed=broadcaster)
     return TestClient(app)
 
 
@@ -117,10 +120,10 @@ def test_post_scan_concurrent_returns_409(client: TestClient) -> None:
     """A second /api/scan while one is already running returns 409 radio_busy."""
     from unittest.mock import AsyncMock, patch
 
-    from sunflower_radio.dispatch import RadioBusy
+    from sunflower_radio.application.dispatch import RadioBusy
 
     with patch(
-        "sunflower_radio.dispatch.Dispatcher.scan",
+        "sunflower_radio.application.dispatch.Dispatcher.scan",
         new_callable=AsyncMock,
         side_effect=RadioBusy("scan already in progress"),
     ):
@@ -131,17 +134,15 @@ def test_post_scan_concurrent_returns_409(client: TestClient) -> None:
     assert body["error"]["code"] == "radio_busy"
 
 
-async def test_events_stream_opens_with_the_current_state() -> None:
+async def test_events_stream_opens_with_the_current_state(tmp_path: Path) -> None:
     # The SSE endpoint holds the connection open forever (and HTTP test clients
     # buffer/deadlock on that), so drive the ASGI app directly: capture the first
     # response body chunk, then signal disconnect so the generator unwinds. This
     # asserts a fresh client converges immediately on the current state.
     state = make_state()
     broadcaster = Broadcaster()
-    dispatcher = Dispatcher(
-        state=state, radio_cli=RadioCli(path=str(FAKE)), broadcaster=broadcaster
-    )
-    app = create_app(state=state, dispatcher=dispatcher, broadcaster=broadcaster)
+    dispatcher = Dispatcher(state=state, board=_board(tmp_path), publisher=broadcaster)
+    app = create_app(state=state, dispatcher=dispatcher, feed=broadcaster)
 
     scope: MutableMapping[str, Any] = {
         "type": "http",

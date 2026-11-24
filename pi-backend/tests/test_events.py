@@ -8,15 +8,13 @@ deliberately free of any `evdev` import so it runs on a macOS dev machine where
 
 import pytest
 
-from sunflower_radio.events import (
+from sunflower_radio.application.ports import ButtonEvent, Event, RotaryEvent
+from sunflower_radio.infrastructure.inbound.events import (
     EV_KEY,
     EV_REL,
     KEY_ENTER,
     REL_X,
-    ButtonEvent,
-    Event,
     FakeEventSource,
-    RotaryEvent,
     decode,
 )
 

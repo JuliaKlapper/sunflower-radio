@@ -134,6 +134,28 @@ def _extract_digrad(text: str) -> dict[str, Any]:
     return cast(dict[str, Any], obj["DigradStatus"])
 
 
+def _decode_ebu_latin(raw: bytes) -> str:
+    """Map every byte through EBU Latin; total, so it can never fail to decode."""
+    return raw.decode("latin-1").translate(_EBU_LATIN)
+
+
+# What a missing, unreadable or malformed scan file raises on the way to core types
+# (UnicodeDecodeError and json.JSONDecodeError are ValueErrors; KeyError a LookupError).
+_CAPTURE_ERRORS = (OSError, ValueError, LookupError, TypeError)
+
+
+def _read_scan_file(path: Path) -> ScanResult:
+    """Read and parse a scan capture file; any read/parse failure becomes `BoardError`.
+
+    radio_cli writes station labels as raw EBU Latin bytes (e.g. 0xD7 "Ö"), not
+    UTF-8, so the file is decoded byte-wise before `json.loads`.
+    """
+    try:
+        return _scan_result(json.loads(_decode_ebu_latin(path.read_bytes())))
+    except _CAPTURE_ERRORS as exc:
+        raise BoardError(f"unreadable scan result {path}: {exc!r}") from exc
+
+
 def _parse_station_text(raw: bytes) -> str | None:
     """Decode a `radio_cli -D` capture defensively into a label, or None.
 
@@ -143,7 +165,7 @@ def _parse_station_text(raw: bytes) -> str | None:
     last surviving line is the label, or None when nothing survives (→ the UI
     hides the now-playing line).
     """
-    text = _BOARD_ESCAPE.sub(rb"\1", raw).decode("latin-1").translate(_EBU_LATIN)
+    text = _decode_ebu_latin(_BOARD_ESCAPE.sub(rb"\1", raw))
     kept = [
         line.strip()
         for line in text.splitlines()
@@ -191,17 +213,20 @@ class RadioCli:
         the scan completes, so it is deliberately omitted.
         """
         await self._run("-b", "D", "-u", cwd=self._scan_dir)
-        return _scan_result(json.loads((self._scan_dir / _SCAN_FILENAME).read_text()))
+        return _read_scan_file(self._scan_dir / _SCAN_FILENAME)
 
     async def read_signal(self) -> Signal:
         """Read the live signal of the currently-tuned ensemble (`-d -j`)."""
         return _signal_from_digrad(_extract_digrad(await self._run("-d", "-j")))
 
     def saved_stations(self) -> list[Station]:
-        """Parse the cached scan; an absent file is a never-scanned Pi, not an error."""
+        """Parse the cached scan; an absent file is a never-scanned Pi, not an error.
+
+        A present but unreadable/malformed cache raises `BoardError`.
+        """
         if not self._stations_path.exists():
             return []
-        return parse_stations(json.loads(self._stations_path.read_text()))
+        return _read_scan_file(self._stations_path).stations
 
     async def station_text(self) -> str | None:
         """Read the live now-playing text (`-D`), decoded defensively; None if empty."""

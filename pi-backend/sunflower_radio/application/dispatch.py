@@ -235,8 +235,12 @@ class Dispatcher:
         try:
             logger.info("scan starting — full ensemble rescan (~30s, audio drops)")
             selection = Selection.of(self._state.current_station)
-            async with self._board_lock:
-                result = await self._board.scan()
+            try:
+                async with self._board_lock:
+                    result = await self._board.scan()
+            except Exception:
+                await self._retune_after_failed_scan()
+                raise
             # Only a scan that succeeded makes the old text and history stale.
             self._state.station_text = None
             self._state.clear_recent_texts()
@@ -251,6 +255,26 @@ class Dispatcher:
             return await self._broadcast()
         finally:
             self._scanning = False
+
+    async def _retune_after_failed_scan(self) -> None:
+        """The scan rebooted the board (silent, FIC 0): tune the playing station again.
+
+        The station list and now-playing text are unchanged, so only the board is
+        retuned. A failing retune is logged, never raised: the caller re-raises
+        the scan error, which is the one worth reporting.
+        """
+        station = self._state.current_station
+        if station is None:
+            return
+        logger.warning("scan failed — retuning #%d %s", station.id, station.name)
+        try:
+            async with self._board_lock:
+                await self._board.tune(station)
+                self._state.signal = await self._board.read_signal()
+        except Exception:
+            logger.exception("retune after failed scan failed")
+            return
+        self._text_dirty = True
 
     # ----------------------------------------------------------- signal / poll
     async def _tune_and_report(self, station: Station) -> None:

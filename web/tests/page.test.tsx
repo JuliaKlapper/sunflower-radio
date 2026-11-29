@@ -1,18 +1,19 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RadioState } from '@/lib/types';
+import type { RadioState, Station } from '@/lib/types';
 
 // Mock the api client and the SSE hook so the page test exercises orchestration
-// (list load, immediate-tune dispatch, scanning state) without real fetch/SSE.
+// (immediate-tune dispatch, scanning state) without real fetch/SSE.
 const { api, streamRef } = vi.hoisted(() => ({
   api: {
-    getStations: vi.fn(),
     scan: vi.fn(),
     setStation: vi.fn(),
     setVolume: vi.fn(),
     ApiRequestError: class ApiRequestError extends Error {},
   },
-  streamRef: { current: { state: null as RadioState | null, connected: false } },
+  streamRef: {
+    current: { state: null as RadioState | null, stations: [] as Station[], connected: false },
+  },
 }));
 
 vi.mock('@/lib/api', () => api);
@@ -29,7 +30,6 @@ const STATIONS = [
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.getStations.mockResolvedValue(STATIONS);
   api.scan.mockResolvedValue({
     volume: 30,
     station: STATIONS[0],
@@ -44,7 +44,7 @@ beforeEach(() => {
     signal: null,
     stationText: null,
   });
-  streamRef.current = { state: null, connected: false };
+  streamRef.current = { state: null, stations: [], connected: false };
 });
 
 describe('Home', () => {
@@ -64,6 +64,7 @@ describe('Home', () => {
         signal: null,
         stationText: null,
       },
+      stations: STATIONS,
       connected: true,
     };
     const { container } = render(<Home />);
@@ -81,6 +82,7 @@ describe('Home', () => {
         signal: null,
         stationText: null,
       },
+      stations: STATIONS,
       connected: true,
     };
     const { container } = render(<Home />);
@@ -90,7 +92,6 @@ describe('Home', () => {
   });
 
   it('uses the default pink hue before any stations load', () => {
-    api.getStations.mockReturnValue(new Promise(() => {}));
     const { container } = render(<Home />);
     const main = container.querySelector('main') as HTMLElement;
     expect(main.style.getPropertyValue('--station-hue')).toBe('330');
@@ -105,6 +106,7 @@ describe('Home', () => {
         signal: null,
         stationText: 'Now playing: Artist - Title',
       },
+      stations: STATIONS,
       connected: true,
     };
     render(<Home />);
@@ -123,6 +125,7 @@ describe('Home', () => {
         signal: null,
         stationText: null,
       },
+      stations: STATIONS,
       connected: true,
     };
     const { container } = render(<Home />);
@@ -141,6 +144,7 @@ describe('Home', () => {
         signal: null,
         stationText: null,
       },
+      stations: STATIONS,
       connected: true,
     };
     render(<Home />);
@@ -158,6 +162,7 @@ describe('Home', () => {
         signal: null,
         stationText: null,
       },
+      stations: STATIONS,
       connected: true,
     };
     render(<Home />);
@@ -175,6 +180,7 @@ describe('Home', () => {
         signal: { fic: 63, rssi: 50, valid: true },
         stationText: 'The Weeknd – Blinding Lights',
       },
+      stations: STATIONS,
       connected: true,
     };
     render(<Home />);
@@ -192,6 +198,7 @@ describe('Home', () => {
         stationText: 'Now',
         recentTexts: [{ text: 'Before', at: new Date(2026, 10, 13, 9, 7).toISOString() }],
       },
+      stations: STATIONS,
       connected: true,
     };
     render(<Home />);
@@ -209,6 +216,7 @@ describe('Home', () => {
         signal: null,
         stationText: null,
       },
+      stations: STATIONS,
       connected: true,
     };
     render(<Home />);
@@ -225,6 +233,7 @@ describe('Home', () => {
         signal: null,
         stationText: null,
       },
+      stations: STATIONS,
       connected: true,
     };
     render(<Home />);
@@ -232,18 +241,16 @@ describe('Home', () => {
     expect(api.setStation).toHaveBeenCalledWith(1);
   });
 
-  it('Rescan shows the overlay, then reloads the station list', async () => {
+  it('Rescan shows the overlay until the scan finishes; the new list comes from the stream', async () => {
+    streamRef.current = { state: null, stations: STATIONS, connected: true };
     render(<Home />);
-    await screen.findByTestId('dot-0'); // initial list loaded
+    await screen.findByTestId('dot-0');
     expect(screen.queryByTestId('scanning-overlay')).toBeNull();
     expect(document.querySelector('.panel-footer')).toBeNull();
 
     fireEvent.click(within(screen.getByTestId('station-list')).getByText(/Rescan/));
     expect(api.scan).toHaveBeenCalled();
     expect(screen.getByTestId('scanning-overlay')).toBeInTheDocument();
-
-    // Two getStations calls: the initial load + the post-scan reload.
-    await waitFor(() => expect(api.getStations).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByTestId('scanning-overlay')).toBeNull());
   });
 });

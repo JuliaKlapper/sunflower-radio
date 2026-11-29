@@ -1,10 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
-import { ApiRequestError, getStations, scan, setStation, setVolume } from '@/lib/api';
+import { useCallback, useState, type CSSProperties } from 'react';
+import { ApiRequestError, scan, setStation, setVolume } from '@/lib/api';
 import { useStateStream } from '@/lib/useStateStream';
 import { useNowPlaying } from '@/lib/useNowPlaying';
-import type { Station } from '@/lib/types';
 import { stationHue } from '@/lib/colors';
 import { PetalDial } from '@/components/PetalDial';
 import { StationNav } from '@/components/StationNav';
@@ -19,22 +18,13 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 const DEFAULT_HUE = 330;
 
 // The single-screen sunflower control panel. The SSE stream is the one
-// source of truth for the live state; the station *list* is fetched once and
-// again after a rescan (it isn't carried on the state snapshot). Every control
-// commits through the typed api client and converges back via the stream.
+// source of truth for the live state and the station list (sent on connect and after
+// every scan, from any surface). Every control commits through the typed api client
+// and converges back via the stream.
 export default function Home() {
-  const { state, connected } = useStateStream();
-  const [stations, setStations] = useState<Station[]>([]);
+  const { state, stations, connected } = useStateStream();
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    getStations()
-      .then(setStations)
-      .catch(() => {
-        // first-load station list is best-effort; the stream still drives state
-      });
-  }, []);
 
   const selectedId = state?.station?.id ?? null;
   const volume = state?.volume ?? 0;
@@ -62,10 +52,8 @@ export default function Home() {
     setScanning(true);
     setError(null);
     try {
+      // The new list and the reconciled selection arrive over the stream.
       await scan();
-      // The list changed: reload it, then the scan echo / SSE reconciles the
-      // selection by identity back into the new list.
-      setStations(await getStations());
     } catch (err) {
       report(err);
     } finally {

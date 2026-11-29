@@ -10,7 +10,7 @@ with the stable `station_not_found` code.
 
 import asyncio
 import json
-from collections.abc import MutableMapping
+from collections.abc import Awaitable, Callable, MutableMapping
 from pathlib import Path
 from typing import Any
 
@@ -134,16 +134,15 @@ def test_post_scan_concurrent_returns_409(client: TestClient) -> None:
     assert body["error"]["code"] == "radio_busy"
 
 
-async def test_events_stream_opens_with_the_current_state(tmp_path: Path) -> None:
-    # The SSE endpoint holds the connection open forever (and HTTP test clients
-    # buffer/deadlock on that), so drive the ASGI app directly: capture the first
-    # response body chunk, then signal disconnect so the generator unwinds. This
-    # asserts a fresh client converges immediately on the current state.
-    state = make_state()
-    broadcaster = Broadcaster()
-    dispatcher = Dispatcher(state=state, board=_board(tmp_path), publisher=broadcaster)
-    app = create_app(state=state, dispatcher=dispatcher, feed=broadcaster)
+async def _sse_events(
+    app: Any, count: int, after_connect: Callable[[], Awaitable[object]] | None = None
+) -> list[tuple[str, Any]]:
+    """Read the first `count` SSE events of `GET /api/events` as (event, data) pairs.
 
+    The endpoint holds the connection open forever (and HTTP test clients
+    buffer/deadlock on that), so drive the ASGI app directly and signal disconnect
+    once enough events arrived. `after_connect` runs once the first event is sent.
+    """
     scope: MutableMapping[str, Any] = {
         "type": "http",
         "method": "GET",
@@ -151,32 +150,97 @@ async def test_events_stream_opens_with_the_current_state(tmp_path: Path) -> Non
         "headers": [],
         "query_string": b"",
     }
-    sent: list[MutableMapping[str, Any]] = []
+    events: list[tuple[str, Any]] = []
+    started: list[MutableMapping[str, Any]] = []
     disconnect = asyncio.Event()
+    connected = asyncio.Event()
 
     async def receive() -> MutableMapping[str, Any]:
         await disconnect.wait()
         return {"type": "http.disconnect"}
 
     async def send(message: MutableMapping[str, Any]) -> None:
-        sent.append(message)
-        if message["type"] == "http.response.body" and message.get("body"):
-            disconnect.set()  # got our first chunk — let the generator unwind
+        if message["type"] == "http.response.start":
+            started.append(message)
+        if message["type"] != "http.response.body" or not message.get("body"):
+            return
+        for block in message["body"].decode().replace("\r\n", "\n").split("\n\n"):
+            fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+            if "event" in fields:
+                events.append((fields["event"], json.loads(fields["data"])))
+        connected.set()
+        if len(events) >= count:
+            disconnect.set()
 
-    await asyncio.wait_for(app(scope, receive, send), timeout=5)
+    async def drive() -> None:
+        await connected.wait()
+        if after_connect is not None:
+            await after_connect()
 
-    start = next(m for m in sent if m["type"] == "http.response.start")
-    assert start["status"] == 200
+    await asyncio.wait_for(asyncio.gather(app(scope, receive, send), drive()), timeout=10)
+    assert started[0]["status"] == 200
     assert (b"content-type", b"text/event-stream") in [
-        (k, v.split(b";")[0].strip()) for k, v in start["headers"]
+        (k, v.split(b";")[0].strip()) for k, v in started[0]["headers"]
     ]
-    body = next(m["body"] for m in sent if m["type"] == "http.response.body" and m.get("body"))
-    data_line = next(line for line in body.decode().splitlines() if line.startswith("data:"))
-    assert json.loads(data_line[len("data:") :].strip()) == {
-        "volume": 25,
-        "station": {"id": 0, "name": "BR Klassik"},
-        "advisory": None,
-        "signal": None,
-        "stationText": None,
-        "recentTexts": [],
-    }
+    return events[:count]
+
+
+async def test_events_stream_opens_with_the_station_list_then_the_state(tmp_path: Path) -> None:
+    # A fresh client converges at once: the list first, so the selection that
+    # follows always has its station in the list.
+    state = make_state()
+    broadcaster = Broadcaster()
+    dispatcher = Dispatcher(state=state, board=_board(tmp_path), publisher=broadcaster)
+    app = create_app(state=state, dispatcher=dispatcher, feed=broadcaster)
+
+    events = await _sse_events(app, 2)
+
+    assert events[0] == (
+        "stations",
+        [
+            {"id": 0, "name": "BR Klassik", "quality": {"fic": 0, "rssi": 0, "valid": True}},
+            {"id": 1, "name": "Bayern 3", "quality": {"fic": 0, "rssi": 0, "valid": True}},
+        ],
+    )
+    assert events[1] == (
+        "state",
+        {
+            "volume": 25,
+            "station": {"id": 0, "name": "BR Klassik"},
+            "advisory": None,
+            "signal": None,
+            "stationText": None,
+            "recentTexts": [],
+        },
+    )
+
+
+async def test_events_stream_sends_the_new_station_list_after_a_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A scan from any surface (knob, this or another browser) changes the list;
+    # every open stream gets it before the state that selects from it.
+    monkeypatch.setenv("FAKE_RADIO_CLI_LOG", str(tmp_path / "argv.log"))
+    state = make_state()
+    broadcaster = Broadcaster()
+    dispatcher = Dispatcher(state=state, board=_board(tmp_path), publisher=broadcaster)
+    app = create_app(state=state, dispatcher=dispatcher, feed=broadcaster)
+
+    events = await _sse_events(app, 4, after_connect=dispatcher.scan)
+
+    assert [name for name, _ in events] == ["stations", "state", "stations", "state"]
+    rescanned = events[2][1]
+    assert len(rescanned) > 2
+    assert [row["name"] for row in rescanned] == [s.name for s in state.stations]
+
+
+async def test_events_stream_does_not_resend_an_unchanged_station_list(tmp_path: Path) -> None:
+    state = make_state()
+    broadcaster = Broadcaster()
+    dispatcher = Dispatcher(state=state, board=_board(tmp_path), publisher=broadcaster)
+    app = create_app(state=state, dispatcher=dispatcher, feed=broadcaster)
+
+    events = await _sse_events(app, 3, after_connect=lambda: dispatcher.set_volume(40))
+
+    assert [name for name, _ in events] == ["stations", "state", "state"]
+    assert events[2][1]["volume"] == 40

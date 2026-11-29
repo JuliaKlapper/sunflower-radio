@@ -88,3 +88,20 @@ test('hovering a petal shows its station name', async ({ page, request }) => {
   await expect(tooltip).toBeVisible();
   await expect(tooltip).toContainText(stations.find((s) => s.id === 1)!.name);
 });
+
+test('the station list arrives over the stream, without a /api/stations fetch', async ({
+  page,
+}) => {
+  // A fetch queued behind other tabs' streams never answered (Chrome's 6-per-host
+  // limit); the page must not depend on it.
+  let fetched = false;
+  await page.route('**/api/stations', (r) => {
+    fetched = true;
+    return r.abort();
+  });
+  await page.route(/itunes\.apple\.com|wikipedia\.org/, (r) => r.abort());
+  await page.goto('/');
+  await waitLive(page);
+  await expect(page.getByTestId('dot-1')).toBeVisible();
+  expect(fetched).toBe(false);
+});

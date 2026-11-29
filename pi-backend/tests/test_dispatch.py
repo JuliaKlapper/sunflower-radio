@@ -345,6 +345,33 @@ async def test_failed_scan_keeps_recent_texts() -> None:
     assert snap["stationText"] == "B"
 
 
+async def test_failed_scan_retunes_the_playing_station() -> None:
+    # The scan reboots the board, so a failed scan must retune or the radio stays silent.
+    class FailingScanBoard(StubBoard):
+        async def scan(self) -> ScanResult:
+            self.calls.append("scan")
+            raise BoardError("unreadable scan result")
+
+    board = FailingScanBoard()
+    dispatcher = Dispatcher(state=make_state(), board=board)
+    with pytest.raises(BoardError):
+        await dispatcher.scan()
+    assert board.calls == ["scan", "tune", "signal"]
+
+
+async def test_failed_retune_still_reports_the_scan_error() -> None:
+    class FailingBoard(StubBoard):
+        async def scan(self) -> ScanResult:
+            raise BoardError("unreadable scan result")
+
+        async def tune(self, station: Station) -> None:
+            raise BoardError("board still rebooting")
+
+    dispatcher = Dispatcher(state=make_state(), board=FailingBoard())
+    with pytest.raises(BoardError, match="unreadable scan result"):
+        await dispatcher.scan()
+
+
 async def test_poll_refreshes_text_on_beat() -> None:
     state = make_state()
     cli = StubBoard(text_sequence=["Song A", "Song B"])

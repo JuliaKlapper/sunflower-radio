@@ -7,9 +7,11 @@ no stray `sudo`) is asserted by the test that reads the log this writes.
 
 Behaviour:
 - Append the received argv (one shell-quoted line) to `$FAKE_RADIO_CLI_LOG`.
-- On a scan (`-u` present), write the sibling `ensemble_scan.json` to
+- On a scan (`-u` present), copy the sibling `ensemble_scan.json` bytes to
   `ensemblescan__.json` in the current working directory — exactly what the real
-  `radio_cli -b D -u` does (it writes a file, NOT stdout).
+  `radio_cli -b D -u` does (it writes a file, NOT stdout). `$FAKE_RADIO_CLI_SCAN`
+  names another capture to copy instead (e.g. EBU Latin labels), or `none` to
+  write no file at all.
 - On a live signal read (`-d` present), print the sibling `digrad_status.txt`
   (banner lines + a JSON object) to stdout, mirroring `radio_cli -d -j`;
   `$FAKE_RADIO_CLI_DIGRAD` names another capture to print instead.
@@ -37,7 +39,9 @@ if log_path:
 fixtures = Path(__file__).resolve().parent
 
 if "-u" in argv:
-    (Path.cwd() / "ensemblescan__.json").write_text((fixtures / "ensemble_scan.json").read_text())
+    scan = os.environ.get("FAKE_RADIO_CLI_SCAN", str(fixtures / "ensemble_scan.json"))
+    if scan != "none":
+        (Path.cwd() / "ensemblescan__.json").write_bytes(Path(scan).read_bytes())
 
 if "-d" in argv:
     digrad = os.environ.get("FAKE_RADIO_CLI_DIGRAD", fixtures / "digrad_status.txt")

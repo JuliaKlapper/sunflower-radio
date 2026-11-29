@@ -133,3 +133,57 @@ def test_saved_stations_parses_the_cached_scan(tmp_path: Path) -> None:
 def test_saved_stations_is_empty_without_a_cache(tmp_path: Path) -> None:
     cli = RadioCli(path=str(FAKE), scan_dir=tmp_path, stations_path=tmp_path / "missing.json")
     assert cli.saved_stations() == []
+
+
+def _ebu_capture(path: Path) -> Path:
+    """The committed scan capture with "Dlf" relabelled in raw EBU Latin bytes.
+
+    radio_cli writes labels as EBU Latin, not UTF-8: 0xD7 is "Ö", so the real
+    board's "Radio KÖ" is the bytes `Radio K\\xd7` (strict UTF-8 cannot decode it).
+    """
+    raw = (FIXTURES / "ensemble_scan.json").read_bytes()
+    path.write_bytes(raw.replace(b'"Label": "Dlf             "', b'"Label": "Radio K\xd7"', 1))
+    return path
+
+
+async def test_scan_decodes_ebu_latin_labels(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_RADIO_CLI_SCAN", str(_ebu_capture(tmp_path / "ebu_scan.json")))
+    result = await harness.cli.scan()
+    assert "Radio KÖ" in [station.name for station in result.stations]
+
+
+def test_saved_stations_decodes_ebu_latin_labels(tmp_path: Path) -> None:
+    cache = _ebu_capture(tmp_path / "stations.json")
+    cli = RadioCli(path=str(FAKE), scan_dir=tmp_path, stations_path=cache)
+    assert "Radio KÖ" in [station.name for station in cli.saved_stations()]
+
+
+# A capture that is not JSON, JSON missing the keys the parse needs, and no file at all.
+_BROKEN_CAPTURES = {
+    "not-json": b"{ensembleList",
+    "missing-keys": b'{"ensembleList": [{"DigradStatus": {"valid": 1}}]}',
+}
+
+
+@pytest.mark.parametrize("capture", [*_BROKEN_CAPTURES, "none"])
+async def test_unreadable_scan_result_is_a_board_error(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capture: str
+) -> None:
+    scan = "none"
+    if capture != "none":
+        scan = str(tmp_path / "broken_scan.json")
+        Path(scan).write_bytes(_BROKEN_CAPTURES[capture])
+    monkeypatch.setenv("FAKE_RADIO_CLI_SCAN", scan)
+    with pytest.raises(BoardError):
+        await harness.cli.scan()
+
+
+@pytest.mark.parametrize("capture", list(_BROKEN_CAPTURES))
+def test_unreadable_saved_stations_is_a_board_error(tmp_path: Path, capture: str) -> None:
+    cache = tmp_path / "stations.json"
+    cache.write_bytes(_BROKEN_CAPTURES[capture])
+    cli = RadioCli(path=str(FAKE), scan_dir=tmp_path, stations_path=cache)
+    with pytest.raises(BoardError):
+        cli.saved_stations()

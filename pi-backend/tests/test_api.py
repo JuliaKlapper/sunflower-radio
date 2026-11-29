@@ -116,6 +116,21 @@ def test_post_scan_reloads_the_station_list(client: TestClient) -> None:
     assert len(stations) > 2
 
 
+def test_post_scan_with_unreadable_result_is_503_and_retunes(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # radio_cli exits 0 but its scan file is garbage: 503 (not 500), and the board,
+    # rebooted by the scan, is retuned to the playing station so audio comes back.
+    broken = tmp_path / "broken_scan.json"
+    broken.write_bytes(b"{ensembleList")
+    monkeypatch.setenv("FAKE_RADIO_CLI_SCAN", str(broken))
+    resp = client.post("/api/scan")
+    assert resp.status_code == 503
+    assert resp.json()["error"]["code"] == "radio_unavailable"
+    calls = (tmp_path / "argv.log").read_text().splitlines()
+    assert calls[:2] == ["-b D -u", "-c 10 -e 100 -f 1 -p"]
+
+
 def test_post_scan_concurrent_returns_409(client: TestClient) -> None:
     """A second /api/scan while one is already running returns 409 radio_busy."""
     from unittest.mock import AsyncMock, patch

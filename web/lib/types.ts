@@ -1,8 +1,8 @@
 // The frozen `/api/*` wire contract. Volume is 0-100 (the Pi converts to
 // the board's raw 0-63 internally); `srvid/compid/tune_idx` stay server-side.
 
-// Scan-time signal quality: only `/api/stations` populates it — the SSE
-// snapshot's station stays `{id,name}`.
+// Scan-time signal quality: only the station list (`/api/stations` and the SSE
+// `stations` event) populates it — the state snapshot's station stays `{id,name}`.
 export interface Quality {
   fic: number;
   rssi: number;

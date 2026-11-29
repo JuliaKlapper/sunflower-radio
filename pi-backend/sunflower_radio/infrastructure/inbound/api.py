@@ -12,7 +12,8 @@ Endpoint map — all unversioned under `/api`:
     POST /api/volume    {volume:0-100} → echoes the full state
     POST /api/station   {id}           → echoes the full state
     POST /api/scan      full ensemble rescan → reconcile → echoes the full state
-    GET  /api/events    long-lived SSE stream of `state` snapshots
+    GET  /api/events    long-lived SSE stream: `stations` (the list, as above) on
+                        connect and whenever it changes, `state` snapshots
 
 Commands echo the full state object so there is one shape of truth shared by
 `GET /api/state` and every SSE `state` event. Errors are the structured
@@ -60,6 +61,14 @@ def _error(status_code: int, code: str, message: str) -> JSONResponse:
     )
 
 
+def _station_rows(state: RadioState) -> list[dict[str, Any]]:
+    """The station list on the wire: `GET /api/stations` and the SSE `stations` event."""
+    return [
+        {"id": s.id, "name": s.name, "quality": {"fic": s.fic, "rssi": s.rssi, "valid": s.valid}}
+        for s in state.stations
+    ]
+
+
 def create_app(
     state: RadioState,
     dispatcher: Dispatcher,
@@ -93,14 +102,7 @@ def create_app(
 
     @app.get("/api/stations")
     async def get_stations() -> list[dict[str, Any]]:
-        return [
-            {
-                "id": s.id,
-                "name": s.name,
-                "quality": {"fic": s.fic, "rssi": s.rssi, "valid": s.valid},
-            }
-            for s in state.stations
-        ]
+        return _station_rows(state)
 
     @app.post("/api/volume")
     async def post_volume(command: VolumeCommand) -> dict[str, Any]:
@@ -121,11 +123,18 @@ def create_app(
     async def _event_stream(request: Request) -> AsyncIterator[dict[str, str]]:
         subscription = feed.subscribe()
         try:
-            # Send the current state immediately so a fresh client converges at once
-            # (also the resync path after EventSource auto-reconnects).
+            # Send the list and the current state immediately so a fresh client
+            # converges at once (also the resync path after EventSource reconnects).
+            # The list goes again only when a scan replaced it, always before the
+            # state that selects from it.
+            sent_stations = state.stations
+            yield {"event": "stations", "data": json.dumps(_station_rows(state))}
             yield {"event": "state", "data": json.dumps(state.snapshot())}
             while True:
                 snapshot = await subscription.get()
+                if state.stations is not sent_stations:
+                    sent_stations = state.stations
+                    yield {"event": "stations", "data": json.dumps(_station_rows(state))}
                 yield {"event": "state", "data": json.dumps(snapshot)}
         finally:
             subscription.close()

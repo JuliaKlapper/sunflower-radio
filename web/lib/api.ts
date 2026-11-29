@@ -2,7 +2,7 @@
 // full state object, so each mutating call resolves to the new RadioState — the
 // same shape `GET /api/state` and the SSE stream deliver (one shape of truth).
 
-import type { ApiError, RadioState, Station } from './types';
+import type { ApiError, RadioState } from './types';
 
 // Empty base = same origin (the Pi serves both the export and the API). Point
 // `next dev` at the Pi by setting NEXT_PUBLIC_API_BASE_URL=http://<pi>.
@@ -41,10 +41,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function getState(): Promise<RadioState> {
   return request<RadioState>('/api/state');
-}
-
-export function getStations(): Promise<Station[]> {
-  return request<Station[]>('/api/stations');
 }
 
 export function setVolume(volume: number): Promise<RadioState> {

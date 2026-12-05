@@ -29,10 +29,6 @@ package = false
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-# legacy/ is the frozen pre-rewrite reference (bablokb's GPL3 original); it is a
-# read-only port source, not maintained code, and is deleted once Phases 4-6
-# finish porting its logic. Never lint/format it.
-extend-exclude = ["legacy"]
 
 [tool.ruff.lint]
 # pycodestyle, pyflakes, isort, pyupgrade, bugbear, comprehensions, simplify
@@ -43,7 +39,6 @@ python_version = "3.11"
 strict = true
 warn_unused_ignores = true
 warn_redundant_casts = true
-exclude = ["^legacy/"]
 # evdev ships no type stubs; the EvdevEventSource seam (Phase 5) is the only importer.
 [[tool.mypy.overrides]]
 module = "evdev.*"

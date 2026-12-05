@@ -1,9 +1,9 @@
 """The dispatch layer: the single mutation path for rotary events AND HTTP commands.
 
-Mirrors the legacy two-mode knob (`legacy/simple-dab-radio.py:182-203`): the
-push button toggles between VOLUME and TUNER mode (acting on the *release*, like
-the legacy `key_up`), a turn in VOLUME mode sets the board volume, and a turn in
-TUNER mode advances the station and tunes it.
+Mirrors the two-mode knob of the original simple-dab-radio.py by Bernhard Bablok
+(commit 4ca7605, lines 182-203): the push button toggles between VOLUME and TUNER
+mode (acting on the *release*, like the original `key_up`), a turn in VOLUME mode
+sets the board volume, and a turn in TUNER mode advances the station and tunes it.
 
 Every mutation — whether it arrived as a rotary `Event` or as an HTTP command
 (Phase 6 `api.py`) — funnels through this one class so there is a single shape of

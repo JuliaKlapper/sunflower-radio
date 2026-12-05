@@ -6,10 +6,10 @@ unit-testable on a macOS dev machine (evdev is Linux-only; see `pyproject.toml`)
 `EvdevEventSource` is the only thing that touches `evdev`, and it imports it
 lazily inside its methods so this module stays importable everywhere.
 
-The decode reuses the Phase-1-restored `process_events` logic from the good
-`4ca7605` baseline (`legacy/simple-dab-radio.py:174-203`): a `REL_X` delta is a
+The decode reuses the `process_events` logic of the original simple-dab-radio.py
+by Bernhard Bablok (commit 4ca7605, lines 174-203): a `REL_X` delta is a
 rotation, `KEY_ENTER` is the push button. Rotations are normalized to a single
-±1 detent (the hardware emits ±1 per click; see Phase-1 evdev probe).
+±1 detent (the hardware emits ±1 per click).
 """
 
 from collections.abc import AsyncIterator, Sequence

@@ -26,11 +26,11 @@ air.*
 *Added to the home screen. Left: the dial with the live signal and the volume.
 Right: a news text on air, with a link to listen again.*
 
-![The web UI as an app window on a Mac: the dial, the now-playing card and the station list with the playing station highlighted](screenshots/desktop.png)
+![The web UI on a computer: the dial, a song with cover and a short artist bio from Wikipedia, and the station list with the playing station highlighted](screenshots/desktop.png)
 
-*The web UI installed as an app from Chrome on a Mac, in its own window. The page
-glows in the colour of the station. The text on air shows in the card and under the
-station in the list; "Search the web" looks it up.*
+*On a computer, the dial and the station list sit side by side. The page glows in the
+colour of the station. For a song, the card adds the cover, album, year and a short
+artist bio from Wikipedia; the text on air also shows under the station in the list.*
 
 
 Quick Start

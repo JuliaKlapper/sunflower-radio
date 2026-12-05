@@ -14,6 +14,8 @@ import { StationList } from '@/components/StationList';
 import { SignalReadout } from '@/components/SignalReadout';
 import { EarlierList } from '@/components/EarlierList';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { UpdateNotice, VersionFooter } from '@/components/Version';
+import { isStale, reloadFresh, runningVersion } from '@/lib/version';
 
 const DEFAULT_HUE = 330;
 
@@ -22,7 +24,7 @@ const DEFAULT_HUE = 330;
 // every scan, from any surface). Every control commits through the typed api client
 // and converges back via the stream.
 export default function Home() {
-  const { state, stations, connected } = useStateStream();
+  const { state, stations, connected, served } = useStateStream();
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,6 +34,8 @@ export default function Home() {
   const colorIndex = Math.max(selectedIndex, 0);
   // No stations or no selection yet: the default pink, not hue 0 (red).
   const hue = selectedIndex >= 0 ? stationHue(selectedIndex, stations.length) : DEFAULT_HUE;
+  const running = runningVersion();
+  const stale = isStale(running, served ?? null);
   const nowPlaying = useNowPlaying(state?.stationText ?? null, selectedId);
 
   const report = (err: unknown) => {
@@ -78,6 +82,7 @@ export default function Home() {
             </div>
           </header>
 
+          {stale && served ? <UpdateNotice onReload={() => reloadFresh(served.build)} /> : null}
           {state?.advisory ? (
             <p className="notice advisory" data-testid="advisory">
               {state.advisory}
@@ -133,6 +138,8 @@ export default function Home() {
           />
         </section>
       </div>
+
+      <VersionFooter running={running} stale={stale} />
 
       <ScanningOverlay visible={scanning} />
     </main>

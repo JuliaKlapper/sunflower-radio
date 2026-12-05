@@ -845,6 +845,31 @@ button:disabled {
   color: var(--danger);
 }
 
+.update {
+  color: var(--fg);
+}
+
+.update-reload {
+  margin-left: 6px;
+  padding: 3px 10px;
+  border: 1px solid rgb(var(--ink) / 0.25);
+  border-radius: 99px;
+  background: transparent;
+  font: inherit;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+/* --------------------------------------------------------------- version */
+
+.version {
+  margin-top: 2rem;
+  font-size: 10px;
+  letter-spacing: 0.5px;
+  text-align: center;
+  color: var(--muted);
+}
+
 /* ---------------------------------------------------------------- rescan */
 
 .rescan {

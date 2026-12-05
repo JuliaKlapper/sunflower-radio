@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RadioState, Station } from '@/lib/types';
+import type { RadioState, Station, UiVersion } from '@/lib/types';
 
 // Mock the api client and the SSE hook so the page test exercises orchestration
 // (immediate-tune dispatch, scanning state) without real fetch/SSE.
@@ -12,7 +12,12 @@ const { api, streamRef } = vi.hoisted(() => ({
     ApiRequestError: class ApiRequestError extends Error {},
   },
   streamRef: {
-    current: { state: null as RadioState | null, stations: [] as Station[], connected: false },
+    current: { state: null, stations: [], connected: false } as {
+      state: RadioState | null;
+      stations: Station[];
+      connected: boolean;
+      served?: UiVersion | null;
+    },
   },
 }));
 
@@ -44,7 +49,7 @@ beforeEach(() => {
     signal: null,
     stationText: null,
   });
-  streamRef.current = { state: null, stations: [], connected: false };
+  streamRef.current = { state: null, stations: [], connected: false, served: null };
 });
 
 describe('Home', () => {
@@ -252,5 +257,35 @@ describe('Home', () => {
     expect(api.scan).toHaveBeenCalled();
     expect(screen.getByTestId('scanning-overlay')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByTestId('scanning-overlay')).toBeNull());
+  });
+
+  it('shows the running version in the footer and no notice when it matches the Pi', async () => {
+    vi.stubEnv('NEXT_PUBLIC_BUILD_ID', 'lq3x9k');
+    vi.stubEnv('NEXT_PUBLIC_VERSION', '1.0.0 · a1b2c3d');
+    streamRef.current = {
+      state: null,
+      stations: STATIONS,
+      connected: true,
+      served: { build: 'lq3x9k', version: '1.0.0 · a1b2c3d' },
+    };
+    render(<Home />);
+    expect(await screen.findByTestId('version')).toHaveTextContent('v1.0.0 · a1b2c3d');
+    expect(screen.queryByTestId('update')).toBeNull();
+    vi.unstubAllEnvs();
+  });
+
+  it('warns when the Pi serves a newer build than this cached page', async () => {
+    vi.stubEnv('NEXT_PUBLIC_BUILD_ID', 'lq3x9k');
+    vi.stubEnv('NEXT_PUBLIC_VERSION', '1.0.0 · a1b2c3d');
+    streamRef.current = {
+      state: null,
+      stations: STATIONS,
+      connected: true,
+      served: { build: 'lq4abc', version: '1.0.1 · b2c3d4e' },
+    };
+    render(<Home />);
+    expect(await screen.findByTestId('update')).toHaveTextContent('A newer version');
+    expect(screen.getByTestId('version')).toHaveTextContent('(old UI)');
+    vi.unstubAllEnvs();
   });
 });

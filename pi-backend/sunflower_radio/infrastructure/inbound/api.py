@@ -12,8 +12,9 @@ Endpoint map — all unversioned under `/api`:
     POST /api/volume    {volume:0-100} → echoes the full state
     POST /api/station   {id}           → echoes the full state
     POST /api/scan      full ensemble rescan → reconcile → echoes the full state
-    GET  /api/events    long-lived SSE stream: `stations` (the list, as above) on
-                        connect and whenever it changes, `state` snapshots
+    GET  /api/events    long-lived SSE stream: `version` (the served UI build, from
+                        its version.json) once on connect, `stations` (the list, as
+                        above) on connect and whenever it changes, `state` snapshots
 
 Commands echo the full state object so there is one shape of truth shared by
 `GET /api/state` and every SSE `state` event. Errors are the structured
@@ -85,6 +86,20 @@ class CacheControl:
             await send(message)
 
         await self.app(scope, receive, send_with_cache_control)
+
+
+def _served_build(static_dir: Path | None) -> dict[str, Any] | None:
+    """The `version.json` the web build writes next to the UI it exports, or None.
+
+    Read on every stream open, so it always names the files served right now.
+    """
+    if static_dir is None:
+        return None
+    try:
+        build = json.loads((static_dir / "version.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return build if isinstance(build, dict) else None
 
 
 def _error(status_code: int, code: str, message: str) -> JSONResponse:
@@ -161,6 +176,9 @@ def create_app(
             # converges at once (also the resync path after EventSource reconnects).
             # The list goes again only when a scan replaced it, always before the
             # state that selects from it.
+            build = _served_build(static_dir)
+            if build is not None:
+                yield {"event": "version", "data": json.dumps(build)}
             sent_stations = state.stations
             yield {"event": "stations", "data": json.dumps(_station_rows(state))}
             yield {"event": "state", "data": json.dumps(state.snapshot())}

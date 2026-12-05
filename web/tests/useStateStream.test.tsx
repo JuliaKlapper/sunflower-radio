@@ -69,13 +69,24 @@ describe('useStateStream', () => {
   it('takes the station list and the state from the stream', () => {
     const { result } = renderHook(() => useStateStream());
     expect(latest().url).toBe('/api/events');
-    expect(result.current).toEqual({ state: null, stations: [], connected: false });
+    expect(result.current).toEqual({ state: null, stations: [], connected: false, served: null });
 
     latest().emit('open');
     latest().emit('stations', STATIONS);
     latest().emit('state', STATE);
 
-    expect(result.current).toEqual({ state: STATE, stations: STATIONS, connected: true });
+    expect(result.current).toEqual({
+      state: STATE,
+      stations: STATIONS,
+      connected: true,
+      served: null,
+    });
+  });
+
+  it('takes the build the Pi serves from the stream', () => {
+    const { result } = renderHook(() => useStateStream());
+    latest().emit('version', { build: 'lq3x9k', version: '1.0.0 · a1b2c3d' });
+    expect(result.current.served).toEqual({ build: 'lq3x9k', version: '1.0.0 · a1b2c3d' });
   });
 
   it('closes the stream while the tab is hidden and reopens it when visible', () => {

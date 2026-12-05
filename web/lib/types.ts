@@ -38,6 +38,13 @@ export interface RadioState {
   recentTexts?: RecentText[];
 }
 
+// A web build: `build` is unique per build (the comparison key), `version` is the
+// readable `1.0.0 · a1b2c3d`. The SSE `version` event names the build the Pi serves.
+export interface UiVersion {
+  build: string;
+  version: string;
+}
+
 // Structured error model: the UI branches on the stable `code`.
 export interface ApiError {
   error: { code: string; message: string };

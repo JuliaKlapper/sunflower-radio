@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { RadioState, Station } from './types';
+import type { RadioState, Station, UiVersion } from './types';
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
 
@@ -11,6 +11,9 @@ export interface StateStream {
   // The station list, sent on connect and again after every scan; empty until then.
   stations: Station[];
   connected: boolean;
+  // The UI build the Pi serves right now (sent on connect), null until then or when
+  // the Pi serves no versioned build.
+  served: UiVersion | null;
 }
 
 /**
@@ -32,6 +35,7 @@ export function useStateStream(): StateStream {
   const [state, setState] = useState<RadioState | null>(null);
   const [stations, setStations] = useState<Station[]>([]);
   const [connected, setConnected] = useState(false);
+  const [served, setServed] = useState<UiVersion | null>(null);
 
   useEffect(() => {
     let source: EventSource | null = null;
@@ -40,6 +44,13 @@ export function useStateStream(): StateStream {
       source = new EventSource(`${BASE}/api/events`);
       source.addEventListener('open', () => setConnected(true));
       source.addEventListener('error', () => setConnected(false));
+      source.addEventListener('version', (event) => {
+        const served = JSON.parse((event as MessageEvent).data) as Partial<UiVersion>;
+        // Without a build id there is nothing to compare: never a stale warning.
+        if (typeof served.build === 'string' && served.build) {
+          setServed({ build: served.build, version: served.version ?? '' });
+        }
+      });
       source.addEventListener('stations', (event) => {
         setStations(JSON.parse((event as MessageEvent).data) as Station[]);
       });
@@ -67,5 +78,5 @@ export function useStateStream(): StateStream {
     };
   }, []);
 
-  return { state, stations, connected };
+  return { state, stations, connected, served };
 }

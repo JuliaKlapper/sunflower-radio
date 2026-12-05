@@ -261,6 +261,44 @@ async def test_events_stream_does_not_resend_an_unchanged_station_list(tmp_path:
     assert events[2][1]["volume"] == 40
 
 
+async def test_events_stream_opens_with_the_served_ui_build(tmp_path: Path) -> None:
+    # The browser compares this build with the one it runs: a mismatch means its
+    # page is an old copy from the cache.
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    (ui / "version.json").write_text('{"build": "lq3x9k", "version": "1.0.0 · a1b2c3d"}')
+    state = make_state()
+    broadcaster = Broadcaster()
+    dispatcher = Dispatcher(state=state, board=_board(tmp_path), publisher=broadcaster)
+    app = create_app(state=state, dispatcher=dispatcher, feed=broadcaster, static_dir=ui)
+
+    events = await _sse_events(app, 3)
+
+    assert events[0] == ("version", {"build": "lq3x9k", "version": "1.0.0 · a1b2c3d"})
+    assert [name for name, _ in events[1:]] == ["stations", "state"]
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["not json", '["a list"]', '{"version": "1.0.0"}', '{"build": "", "version": "1.0.0"}'],
+)
+async def test_events_stream_skips_the_version_when_the_ui_has_none(
+    tmp_path: Path, content: str
+) -> None:
+    # Without a usable build id the client could never match it: a notice for good.
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    (ui / "version.json").write_text(content)
+    state = make_state()
+    broadcaster = Broadcaster()
+    dispatcher = Dispatcher(state=state, board=_board(tmp_path), publisher=broadcaster)
+    app = create_app(state=state, dispatcher=dispatcher, feed=broadcaster, static_dir=ui)
+
+    events = await _sse_events(app, 2)
+
+    assert [name for name, _ in events] == ["stations", "state"]
+
+
 @pytest.fixture
 def ui_client(tmp_path: Path) -> TestClient:
     ui = tmp_path / "ui"

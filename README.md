@@ -315,6 +315,6 @@ License
 
 Copyright © 2026 Julia Klapper.
 
-Based on [simple-dab-radio](https://github.com/bablokb/simple-dab-radio), copyright ©
-2020-2022 Bernhard Bablok. Released under the GNU General Public License v3.0, see
-[LICENSE](LICENSE).
+Parts of the installer, the station-list parsing and the knob decoding are based on
+[simple-dab-radio](https://github.com/bablokb/simple-dab-radio) by Bernhard Bablok
+(2020–2022). Released under the GNU General Public License v3.0, see [LICENSE](LICENSE).

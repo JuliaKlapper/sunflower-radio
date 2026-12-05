@@ -71,7 +71,7 @@ class EvdevEventSource:
 
         queue: asyncio.Queue[Event] = asyncio.Queue()
 
-        async def pump(device: "evdev.InputDevice") -> None:
+        async def pump(device: "evdev.InputDevice[str]") -> None:
             async for raw in device.async_read_loop():
                 event = decode(raw.type, raw.code, raw.value)
                 if event is not None:

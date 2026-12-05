@@ -34,6 +34,8 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from sunflower_radio.application.dispatch import Dispatcher, RadioBusy, StationNotFound
 from sunflower_radio.application.ports import BoardError, SnapshotFeed
@@ -52,6 +54,37 @@ class StationCommand(BaseModel):
     """`POST /api/station` body (the positional wire id)."""
 
     id: int
+
+
+_IMMUTABLE = "public, max-age=31536000, immutable"
+
+
+class CacheControl:
+    """Tell browsers how long they may reuse a response without asking the Pi.
+
+    With no header, iOS WebKit guessed a lifetime and kept an old UI after an
+    update. Next.js chunk names change with their content, so a found chunk is
+    cached forever; everything else (the HTML pages, the API) is revalidated on
+    every load. A header a route sets itself (the SSE stream) is left alone.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        chunk = scope["path"].startswith("/_next/static/")
+
+        async def send_with_cache_control(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                found = message["status"] == 200
+                value = _IMMUTABLE if chunk and found else "no-cache"
+                MutableHeaders(scope=message).setdefault("cache-control", value)
+            await send(message)
+
+        await self.app(scope, receive, send_with_cache_control)
 
 
 def _error(status_code: int, code: str, message: str) -> JSONResponse:
@@ -77,6 +110,7 @@ def create_app(
 ) -> FastAPI:
     """Build the FastAPI app over an already-composed state/dispatcher/feed."""
     app = FastAPI(title="sunflower-radio", docs_url=None, redoc_url=None)
+    app.add_middleware(CacheControl)
 
     @app.exception_handler(RequestValidationError)
     async def _on_validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:

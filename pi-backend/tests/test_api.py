@@ -259,3 +259,40 @@ async def test_events_stream_does_not_resend_an_unchanged_station_list(tmp_path:
 
     assert [name for name, _ in events] == ["stations", "state", "state"]
     assert events[2][1]["volume"] == 40
+
+
+@pytest.fixture
+def ui_client(tmp_path: Path) -> TestClient:
+    ui = tmp_path / "ui"
+    (ui / "_next" / "static" / "chunks").mkdir(parents=True)
+    (ui / "index.html").write_text("<html></html>")
+    (ui / "_next" / "static" / "chunks" / "app-1a2b.js").write_text("// chunk")
+    state = make_state()
+    broadcaster = Broadcaster()
+    dispatcher = Dispatcher(state=state, board=_board(tmp_path), publisher=broadcaster)
+    app = create_app(state=state, dispatcher=dispatcher, feed=broadcaster, static_dir=ui)
+    return TestClient(app)
+
+
+def test_ui_page_is_revalidated_on_every_load(ui_client: TestClient) -> None:
+    # Without a Cache-Control header, iOS WebKit kept serving an old UI after an update.
+    response = ui_client.get("/")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+
+
+def test_hashed_next_chunks_are_cached_forever(ui_client: TestClient) -> None:
+    response = ui_client.get("/_next/static/chunks/app-1a2b.js")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+
+
+def test_missing_next_chunk_is_not_cached_forever(ui_client: TestClient) -> None:
+    response = ui_client.get("/_next/static/chunks/gone.js")
+    assert response.status_code == 404
+    assert response.headers["cache-control"] == "no-cache"
+
+
+def test_api_responses_are_revalidated(ui_client: TestClient) -> None:
+    response = ui_client.get("/api/state")
+    assert response.headers["cache-control"] == "no-cache"

@@ -13,6 +13,16 @@ Server-Sent Events.
 Sunflower Radio grew out of [simple-dab-radio](https://github.com/bablokb/simple-dab-radio)
 by Bernhard Bablok; see [Acknowledgements](#acknowledgements).
 
+![The web UI on a computer: the dial, the now-playing card with cover and artist bio, and the station list](screenshots/desktop.png)
+
+*The web UI on a computer. The page glows in the colour of the station; the card
+found the song's cover, album and a short artist bio.*
+
+<img src="screenshots/phone-dial.png" alt="The web UI on an iPhone: the petal dial with signal and volume, and the station list" width="260"> <img src="screenshots/phone-on-air.png" alt="The web UI on an iPhone: a news text on air with a link to listen again in ARD Sounds" width="260">
+
+*On an iPhone, added to the home screen. Left: the dial with the live signal and
+the volume. Right: a news text on air, with a link to listen again.*
+
 
 Quick Start
 -----------
@@ -142,6 +152,15 @@ dial, the upright volume slider beside it, and the now-playing card all update l
 from the knob or another browser are reflected immediately on every client. For the WiFi
 fallback + stable-address setup, run `sudo tools/network-setup` on the Pi.
 
+**On the phone's home screen**
+
+The web UI works like an app on the home screen, without the browser's address
+bar. On an iPhone, open the radio in Safari, tap Share → **Add to Home Screen**,
+and keep **Open as Web App** switched on. On Android, open it in Chrome and choose
+**Add to Home screen** from the menu. The radio then opens full screen from its
+icon, like the screenshots above. It needs the Pi on the same network: there is no
+offline mode, since the radio itself lives on the Pi.
+
 The page uses a dark "night bloom" look. Each station is a petal in a round
 dial, coloured around the rainbow. The petal you are listening to is
 highlighted and the page glows in its colour. Hover a petal to see the
@@ -234,6 +253,7 @@ Repository Layout
     tools/         install / deploy / check / smoke scripts
     files/         the systemd service the installer copies to /etc
     .github/       CI, release and Dependabot workflows
+    screenshots/   the images in this README
     CHANGELOG.md   what changed in each version
 
 

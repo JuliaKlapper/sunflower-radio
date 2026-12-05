@@ -1,6 +1,7 @@
 import type { UiVersion } from './types';
 
-// The build this page runs, baked in by next.config.ts; null outside a build.
+// The build this page runs, baked in by `next build` (next.config.ts); null under
+// `next dev` and in tests.
 export function runningVersion(): UiVersion | null {
   const build = process.env.NEXT_PUBLIC_BUILD_ID;
   if (!build) return null;

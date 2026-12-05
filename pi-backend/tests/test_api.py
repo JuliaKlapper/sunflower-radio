@@ -278,10 +278,17 @@ async def test_events_stream_opens_with_the_served_ui_build(tmp_path: Path) -> N
     assert [name for name, _ in events[1:]] == ["stations", "state"]
 
 
-async def test_events_stream_skips_the_version_when_the_ui_has_none(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "content",
+    ["not json", '["a list"]', '{"version": "1.0.0"}', '{"build": "", "version": "1.0.0"}'],
+)
+async def test_events_stream_skips_the_version_when_the_ui_has_none(
+    tmp_path: Path, content: str
+) -> None:
+    # Without a usable build id the client could never match it: a notice for good.
     ui = tmp_path / "ui"
     ui.mkdir()
-    (ui / "version.json").write_text("not json")
+    (ui / "version.json").write_text(content)
     state = make_state()
     broadcaster = Broadcaster()
     dispatcher = Dispatcher(state=state, board=_board(tmp_path), publisher=broadcaster)

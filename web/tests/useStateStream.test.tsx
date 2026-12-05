@@ -89,6 +89,12 @@ describe('useStateStream', () => {
     expect(result.current.served).toEqual({ build: 'lq3x9k', version: '1.0.0 · a1b2c3d' });
   });
 
+  it('ignores a version event without a build id', () => {
+    const { result } = renderHook(() => useStateStream());
+    latest().emit('version', { version: '1.0.0' });
+    expect(result.current.served).toBeNull();
+  });
+
   it('closes the stream while the tab is hidden and reopens it when visible', () => {
     const { result } = renderHook(() => useStateStream());
     const first = latest();

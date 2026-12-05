@@ -45,7 +45,11 @@ export function useStateStream(): StateStream {
       source.addEventListener('open', () => setConnected(true));
       source.addEventListener('error', () => setConnected(false));
       source.addEventListener('version', (event) => {
-        setServed(JSON.parse((event as MessageEvent).data) as UiVersion);
+        const served = JSON.parse((event as MessageEvent).data) as Partial<UiVersion>;
+        // Without a build id there is nothing to compare: never a stale warning.
+        if (typeof served.build === 'string' && served.build) {
+          setServed({ build: served.build, version: served.version ?? '' });
+        }
       });
       source.addEventListener('stations', (event) => {
         setStations(JSON.parse((event as MessageEvent).data) as Station[]);

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RadioState, Station, UiVersion } from '@/lib/types';
 
 // Mock the api client and the SSE hook so the page test exercises orchestration
@@ -50,6 +50,10 @@ beforeEach(() => {
     stationText: null,
   });
   streamRef.current = { state: null, stations: [], connected: false, served: null };
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe('Home', () => {
@@ -271,7 +275,6 @@ describe('Home', () => {
     render(<Home />);
     expect(await screen.findByTestId('version')).toHaveTextContent('v1.0.0 · a1b2c3d');
     expect(screen.queryByTestId('update')).toBeNull();
-    vi.unstubAllEnvs();
   });
 
   it('warns when the Pi serves a newer build than this cached page', async () => {
@@ -286,6 +289,5 @@ describe('Home', () => {
     render(<Home />);
     expect(await screen.findByTestId('update')).toHaveTextContent('A newer version');
     expect(screen.getByTestId('version')).toHaveTextContent('(old UI)');
-    vi.unstubAllEnvs();
   });
 });

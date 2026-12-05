@@ -23,6 +23,7 @@ stable `code`. `StaticFiles` is mounted at `/` to serve the exported web UI
 from the same origin/port, tolerating an absent build in dev.
 """
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -91,7 +92,8 @@ class CacheControl:
 def _served_build(static_dir: Path | None) -> dict[str, Any] | None:
     """The `version.json` the web build writes next to the UI it exports, or None.
 
-    Read on every stream open, so it always names the files served right now.
+    Read on every stream open, so it always names the files served right now. A
+    file without a non-empty `build` id is ignored: the client could never match it.
     """
     if static_dir is None:
         return None
@@ -99,7 +101,9 @@ def _served_build(static_dir: Path | None) -> dict[str, Any] | None:
         build = json.loads((static_dir / "version.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return build if isinstance(build, dict) else None
+    if not isinstance(build, dict) or not isinstance(build.get("build"), str):
+        return None
+    return build if build["build"] else None
 
 
 def _error(status_code: int, code: str, message: str) -> JSONResponse:
@@ -176,7 +180,8 @@ def create_app(
             # converges at once (also the resync path after EventSource reconnects).
             # The list goes again only when a scan replaced it, always before the
             # state that selects from it.
-            build = _served_build(static_dir)
+            # Off the event loop: an SD-card read must not stall the knob or the poll.
+            build = await asyncio.to_thread(_served_build, static_dir)
             if build is not None:
                 yield {"event": "version", "data": json.dumps(build)}
             sent_stations = state.stations

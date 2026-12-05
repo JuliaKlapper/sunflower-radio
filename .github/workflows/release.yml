@@ -1,0 +1,89 @@
+# Release: pushing a tag vX.Y.Z builds the web UI and publishes it as a GitHub
+# release. The notes are the version's CHANGELOG.md section, the requirements, the
+# install steps and the SHA-256 of the archive.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # create the release and upload its asset
+
+jobs:
+  release:
+    name: Build and publish the release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # A tag that does not match the versions in the repo is a mistake: stop.
+      - name: Check the tag matches every version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          test "$(node -p "require('./web/package.json').version")" = "$VERSION" ||
+            { echo "::error::web/package.json is not $VERSION"; exit 1; }
+          grep -q "^version = \"$VERSION\"$" pi-backend/pyproject.toml ||
+            { echo "::error::pi-backend/pyproject.toml is not $VERSION"; exit 1; }
+          grep -q "^## $VERSION – " CHANGELOG.md ||
+            { echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Build the web UI
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
+
+      # Unpacked with `tar -xz -C web` on the Pi, it creates web/out/.
+      - name: Pack web-out.tar.gz
+        run: |
+          tar -czf web-out.tar.gz -C web out
+          echo "SHA256=$(sha256sum web-out.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: Write the release notes
+        run: |
+          awk -v v="$VERSION" '
+            index($0, "## " v " – ") == 1 { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          cat >> notes.md <<EOF
+
+          ### Requirements and limits
+
+          - A Raspberry Pi with Raspberry Pi OS (tested on a Pi Zero 2 W) and Python 3.11
+          - The DAB+ board from uGreen, with its \`radio_cli\` installed to
+            \`/usr/local/sbin/radio_cli\`. \`radio_cli\` is proprietary and not part of this
+            release.
+          - The radio has no login: everyone on the same network can control it. Keep it
+            on your home network; never forward its port to the internet.
+          - The user interface is in English.
+
+          ### Install
+
+          On the Pi, clone the repository at this tag, unpack \`web-out.tar.gz\` (the built
+          web UI) into \`web/\` and run the installer:
+
+              git clone --branch v$VERSION https://github.com/$GITHUB_REPOSITORY.git
+              cd ${GITHUB_REPOSITORY#*/}
+              curl -fL https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/web-out.tar.gz \\
+                | tar -xz -C web
+              sudo tools/install
+
+          The README describes the wiring and every step in detail.
+
+          SHA-256 of \`web-out.tar.gz\`: \`$SHA256\`
+          EOF
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" web-out.tar.gz
+          --title "Sunflower Radio $VERSION" --notes-file notes.md --verify-tag

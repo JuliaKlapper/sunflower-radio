@@ -1,6 +1,6 @@
 [project]
 name = "sunflower-radio"
-version = "0.1.0"
+version = "1.0.0"
 description = "Async DAB+ radio controller for the Raspberry Pi (rotary + HTTP/SSE API)"
 requires-python = ">=3.11"
 dependencies = [

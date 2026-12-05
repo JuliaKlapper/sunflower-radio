@@ -1,6 +1,8 @@
 Sunflower Radio
 ===============
 
+[![CI](https://github.com/JuliaKlapper/sunflower-radio/actions/workflows/ci.yml/badge.svg)](https://github.com/JuliaKlapper/sunflower-radio/actions/workflows/ci.yml)
+
 A DAB+ radio controller for the Raspberry Pi, using the DAB+-receiver board
 from uGreen. A single async Python service owns the proprietary `radio_cli`
 board, the rotary encoder, and a FastAPI HTTP+SSE API; a statically-exported
@@ -188,6 +190,25 @@ The board is restarted during the scan (~30 s); audio resumes on the
 previously selected station once the scan completes.
 
 
+How it stays safe
+-----------------
+
+Sunflower Radio is made for a home network.
+
+- **There is no login.** The service listens on port 80 of every network the Pi is
+  on, and everyone on that network can change the station, the volume, or start a
+  scan. Keep it on your home network and never forward its port to the internet.
+- **The Pi sends nothing to the internet.** The cover, album, year and artist bio
+  are looked up by your browser, directly at iTunes Search and English Wikipedia.
+  The "listen again" links open ARD Sounds, ORF Sound or DuckDuckGo only when you
+  click them. Without internet access the card shows just the station text.
+- **It keeps little.** The station list (`~/stations.json`), the last station and
+  volume (`~/.sunflower-radio.json`), and a log in the system journal. "Earlier on"
+  lives in memory only and is gone after a restart.
+- **It runs as root,** because it owns port 80 and the radio board. The installer
+  puts it in `/opt/sunflower-radio` with its own Python environment.
+
+
 API
 ---
 
@@ -212,6 +233,9 @@ Repository Layout
     pi-backend/    async Python service (FastAPI + rotary + radio_cli wrapper)
     web/           Next.js static-export UI
     tools/         install / deploy / check / smoke scripts
+    files/         the systemd service the installer copies to /etc
+    .github/       CI, release and Dependabot workflows
+    CHANGELOG.md   what changed in each version
 
 
 Development
@@ -233,3 +257,28 @@ Development
 First-time setup wires the pre-commit hook:
 
     tools/setup
+
+
+Status
+------
+
+Working. Sunflower Radio runs on a Raspberry Pi Zero 2 W with the uGreen board;
+the knob, the web UI on phones and computers, and the rescan were tried on the real
+device. The tests (pytest, vitest, Playwright) run against a fake `radio_cli`, in CI
+on every change. [CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
+
+
+How it was built
+----------------
+
+Sunflower Radio was built with the help of [Claude Code](https://claude.com/claude-code).
+
+
+License
+-------
+
+Copyright © 2026 Julia Klapper.
+
+Based on [simple-dab-radio](https://github.com/bablokb/simple-dab-radio), copyright ©
+2020-2022 Bernhard Bablok. Released under the GNU General Public License v3.0, see
+[LICENSE](LICENSE).

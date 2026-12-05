@@ -13,11 +13,11 @@ Server-Sent Events.
 Sunflower Radio grew out of [simple-dab-radio](https://github.com/bablokb/simple-dab-radio)
 by Bernhard Bablok; see [Acknowledgements](#acknowledgements).
 
-![The web UI as an app window on a Mac: the dial, the now-playing card with cover and artist bio, and the station list](screenshots/desktop.png)
+![The web UI as an app window on a Mac: the dial, the now-playing card and the station list with the playing station highlighted](screenshots/desktop.png)
 
 *The web UI installed as an app from Chrome on a Mac, in its own window. The page
-glows in the colour of the station; the card found the song's cover, album and a
-short artist bio.*
+glows in the colour of the station. The text on air shows in the card and under the
+station in the list; "Search the web" looks it up.*
 
 <img src="screenshots/phone-dial.png" alt="The web UI on an iPhone: the petal dial with signal and volume, and the station list" width="260"> <img src="screenshots/phone-on-air.png" alt="The web UI on an iPhone: a news text on air with a link to listen again in ARD Sounds" width="260">
 

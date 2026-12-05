@@ -10,9 +10,8 @@ Next.js UI (served by the same process) and the physical knob are both
 first-class control surfaces that converge in real time via server-authoritative
 Server-Sent Events.
 
-> **Attribution / licence.** `sunflower-radio` is a derivative work of
-> [`simple-dab-radio`](https://github.com/bablokb/simple-dab-radio.git) by
-> Bernhard Bablok and remains licensed under the **GPL-3.0** (see `LICENSE`).
+Sunflower Radio grew out of [simple-dab-radio](https://github.com/bablokb/simple-dab-radio)
+by Bernhard Bablok; see [Acknowledgements](#acknowledgements).
 
 
 Quick Start
@@ -272,6 +271,18 @@ How it was built
 ----------------
 
 Sunflower Radio was built with the help of [Claude Code](https://claude.com/claude-code).
+
+
+Acknowledgements
+----------------
+
+Sunflower Radio started as a fork of
+[simple-dab-radio](https://github.com/bablokb/simple-dab-radio) by Bernhard Bablok.
+His project showed how to drive uGreen's DAB+ board with `radio_cli` and a rotary
+encoder: the hardware list and the wiring above, the knob that switches between
+volume and station, how to read the station list from a scan, and the shape of the
+installer all come from it. The code has since been rewritten, but it would not exist
+without his work. Thank you, Bernhard.
 
 
 License

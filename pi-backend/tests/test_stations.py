@@ -1,4 +1,4 @@
-"""Unit tests for the ensemble-scan parser (reuses the legacy read_stations logic).
+"""Unit tests for the ensemble-scan parser (reuses the original read_stations logic).
 
 Drives the real captured `tests/fixtures/ensemble_scan.json` (a non-hand-authored
 `radio_cli -b D -u -k` capture) so the parser is exercised against the true shape,

@@ -78,7 +78,7 @@ def _valid_ensembles(dabinfo: dict[str, Any]) -> list[dict[str, Any]]:
 def parse_stations(dabinfo: dict[str, Any]) -> list[Station]:
     """Parse a `radio_cli -b D -u` capture into positionally-ided stations.
 
-    A faithful port of the legacy `read_stations` parse: walk every *valid*
+    A faithful port of the original `read_stations` parse: walk every *valid*
     ensemble, keep its audio services (skip data services), and carry the
     board's tuning triple.
     """

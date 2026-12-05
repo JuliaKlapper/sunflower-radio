@@ -13,10 +13,11 @@ Server-Sent Events.
 Sunflower Radio grew out of [simple-dab-radio](https://github.com/bablokb/simple-dab-radio)
 by Bernhard Bablok; see [Acknowledgements](#acknowledgements).
 
-![The web UI on a computer: the dial, the now-playing card with cover and artist bio, and the station list](screenshots/desktop.png)
+![The web UI as an app window on a Mac: the dial, the now-playing card with cover and artist bio, and the station list](screenshots/desktop.png)
 
-*The web UI on a computer. The page glows in the colour of the station; the card
-found the song's cover, album and a short artist bio.*
+*The web UI installed as an app from Chrome on a Mac, in its own window. The page
+glows in the colour of the station; the card found the song's cover, album and a
+short artist bio.*
 
 <img src="screenshots/phone-dial.png" alt="The web UI on an iPhone: the petal dial with signal and volume, and the station list" width="260"> <img src="screenshots/phone-on-air.png" alt="The web UI on an iPhone: a news text on air with a link to listen again in ARD Sounds" width="260">
 
@@ -152,14 +153,18 @@ dial, the upright volume slider beside it, and the now-playing card all update l
 from the knob or another browser are reflected immediately on every client. For the WiFi
 fallback + stable-address setup, run `sudo tools/network-setup` on the Pi.
 
-**On the phone's home screen**
+**As an app on the phone or computer**
 
-The web UI works like an app on the home screen, without the browser's address
-bar. On an iPhone, open the radio in Safari, tap Share → **Add to Home Screen**,
-and keep **Open as Web App** switched on. On Android, open it in Chrome and choose
-**Add to Home screen** from the menu. The radio then opens full screen from its
-icon, like the screenshots above. It needs the Pi on the same network: there is no
-offline mode, since the radio itself lives on the Pi.
+The web UI also works like an app, without the browser's address bar:
+
+- **iPhone:** open the radio in Safari, tap Share → **Add to Home Screen**, and
+  keep **Open as Web App** switched on.
+- **Android:** open it in Chrome and choose **Add to Home screen** from the menu.
+- **Mac or PC (Chrome):** menu ⋮ → **Cast, save, and share** → **Install page as
+  app…**. The radio opens in its own window and can stay in the Dock or taskbar.
+
+It opens like the screenshots above. It needs the Pi on the same network: there is
+no offline mode, since the radio itself lives on the Pi.
 
 The page uses a dark "night bloom" look. Each station is a petal in a round
 dial, coloured around the rainbow. The petal you are listening to is

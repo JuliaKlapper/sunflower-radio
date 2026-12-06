@@ -161,6 +161,11 @@ dial, the upright volume slider beside it, and the now-playing card all update l
 from the knob or another browser are reflected immediately on every client. For the WiFi
 fallback + stable-address setup, run `sudo tools/network-setup` on the Pi.
 
+When the home WiFi goes down, the Pi joins the hotspot; the radio keeps playing
+meanwhile. It does **not** switch back by itself when the home WiFi returns: it
+stays on the hotspot until you switch the hotspot off, restart the Pi, or run
+`sudo nmcli con up <home-connection>` on it.
+
 **As an app on the phone or computer**
 
 The web UI also works like an app, without the browser's address bar:

@@ -10,6 +10,10 @@
 # The NM connection names come from SUNFLOWER_HOME_CON / SUNFLOWER_HOTSPOT_CON,
 # set in the gitignored tools/pi.env (see pi.env.example) or passed via sudo env.
 #
+# The priority only picks a profile while wlan0 is disconnected: once on the
+# hotspot, the Pi stays there when home returns, until the hotspot goes away, a
+# reboot, or `sudo nmcli con up <home-connection>`.
+#
 # Reverting is a one-liner:
 #   nmcli con mod <home-connection> connection.autoconnect-priority 0
 set -euo pipefail

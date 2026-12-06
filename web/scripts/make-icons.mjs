@@ -1,6 +1,8 @@
 // Draws the Sunflower Radio app icon from the dial's petal shape and hue ramp
 // (components/PetalDial.tsx, lib/colors.ts) and renders every size the app uses.
 // Run from web/: node scripts/make-icons.mjs
+// sharp comes with Next.js as an optional dependency; if it is missing, run
+// npm install --no-save sharp first.
 import { writeFileSync } from 'node:fs';
 import sharp from 'sharp';
 

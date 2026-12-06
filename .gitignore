@@ -18,11 +18,17 @@ web/playwright/.cache/
 # --- OS ---
 .DS_Store
 
-# --- Local docs: notes, lessons and plans stay on this machine ---
-# Already-tracked files under docs/ stay tracked until removed with git rm --cached.
+# --- Local notes: plans, lessons and session logs stay on this machine ---
 docs/
-docs/commands.md
+CLAUDE.local.md
+
+# --- Local agent and editor tooling ---
+.claude/
+.agentvibes/
+.codex/
+.superpowers/
+.mcp.json
+.idea/
 
 # --- Personal Pi / WiFi targets (see tools/pi.env.example) ---
 tools/pi.env
-.superpowers/

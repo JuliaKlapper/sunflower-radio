@@ -13,14 +13,6 @@ Server-Sent Events.
 Sunflower Radio grew out of [simple-dab-radio](https://github.com/bablokb/simple-dab-radio)
 by Bernhard Bablok; see [Acknowledgements](#acknowledgements).
 
-| Light | Dark |
-|-------|------|
-| <img src="screenshots/phone-light.png" alt="The web UI on an iPhone in the light theme: the petal dial, a song with its cover, album and year, and the station list" width="260"> | <img src="screenshots/phone-dark.png" alt="The same screen in the dark theme" width="260"> |
-
-*On an iPhone, the same song in the light and the dark theme. The button at the top
-right switches between them. The card shows the cover, album and year of the song on
-air.*
-
 <img src="screenshots/phone-dial.png" alt="The web UI on an iPhone: the petal dial with signal and volume, and the station list" width="260"> <img src="screenshots/phone-on-air.png" alt="The web UI on an iPhone: a news text on air with a link to listen again in ARD Sounds" width="260">
 
 *Added to the home screen. Left: the dial with the live signal and the volume.
@@ -32,6 +24,14 @@ Right: a news text on air, with a link to listen again.*
 colour of the station. For a song, the card adds the cover, album, year and a short
 artist bio from Wikipedia; the text on air also shows under the station in the list.*
 
+
+| Light | Dark |
+|-------|------|
+| <img src="screenshots/phone-light.png" alt="The web UI on an iPhone in the light theme: the petal dial, a song with its cover, album and year, and the station list" width="260"> | <img src="screenshots/phone-dark.png" alt="The same screen in the dark theme" width="260"> |
+
+*On an iPhone, the same song in the light and the dark theme. The button at the top
+right switches between them. The card shows the cover, album and year of the song on
+air.*
 
 Quick Start
 -----------

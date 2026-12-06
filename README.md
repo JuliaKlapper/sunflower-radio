@@ -176,11 +176,12 @@ The web UI also works like an app, without the browser's address bar:
 - **Mac or PC (Chrome):** menu ⋮ → **Cast, save, and share** → **Install page as
   app…**. The radio opens in its own window and can stay in the Dock or taskbar.
 
-<img src="screenshots/home-screen-icon.png" alt="The Sunflower app icon on the iPhone home screen: a ring of rainbow petals around a pink centre" width="70" align="right">
+It shows up as **Sunflower** with the petal icon:
 
-It shows up as **Sunflower** with the petal icon and opens like the screenshots
-above. It needs the Pi on the same network: there is no offline mode, since the
-radio itself lives on the Pi.
+<img src="screenshots/home-screen-icon.png" alt="The Sunflower app icon on the iPhone home screen: a ring of rainbow petals around a pink centre" width="70">
+
+It opens like the screenshots above and needs the Pi on the same network: there
+is no offline mode, since the radio itself lives on the Pi.
 
 The page uses a dark "night bloom" look. Each station is a petal in a round
 dial, coloured around the rainbow. The petal you are listening to is

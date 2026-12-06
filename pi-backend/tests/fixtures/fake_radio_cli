@@ -16,7 +16,11 @@ Behaviour:
   (banner lines + a JSON object) to stdout, mirroring `radio_cli -d -j`;
   `$FAKE_RADIO_CLI_DIGRAD` names another capture to print instead.
 - On a station-text read (`-D` present), print the sibling `station_text.txt`
-  bytes (banner preamble + a CP1252 label line) to stdout, mirroring `radio_cli -D`.
+  bytes (banner preamble + a CP1252 label line) to stdout, mirroring `radio_cli -D`;
+  `$FAKE_RADIO_CLI_TEXT_SLEEP` seconds of sleep first stand in for the real
+  board's multi-second `-D` stalls.
+- Write its pid to `$FAKE_RADIO_CLI_PIDFILE` when set, so a test can check that
+  a killed process was really reaped.
 - Exit 0, unless `$FAKE_RADIO_CLI_RC` is set, in which case exit with that code
   (lets the test drive the wrapper's error path).
 
@@ -27,6 +31,7 @@ Pi it would PATH-shadow the real board CLI.
 import os
 import shlex
 import sys
+import time
 from pathlib import Path
 
 argv = sys.argv[1:]
@@ -35,6 +40,10 @@ log_path = os.environ.get("FAKE_RADIO_CLI_LOG")
 if log_path:
     with open(log_path, "a") as log:
         log.write(shlex.join(argv) + "\n")
+
+pid_path = os.environ.get("FAKE_RADIO_CLI_PIDFILE")
+if pid_path:
+    Path(pid_path).write_text(str(os.getpid()))
 
 fixtures = Path(__file__).resolve().parent
 
@@ -48,6 +57,7 @@ if "-d" in argv:
     sys.stdout.write(Path(digrad).read_text())
 
 if "-D" in argv:
+    time.sleep(float(os.environ.get("FAKE_RADIO_CLI_TEXT_SLEEP", "0")))
     sys.stdout.flush()
     sys.stdout.buffer.write((fixtures / "station_text.txt").read_bytes())
 

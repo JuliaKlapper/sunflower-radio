@@ -14,6 +14,8 @@ async service and a web UI.
 - **A web UI on the phone or computer.** A round dial with one petal per station,
   back and next buttons, an upright volume slider and a station list with signal bars.
   Dark by default, light with a switch in the header.
+- **Installs as an app.** Add it to the iPhone home screen or install it from Chrome:
+  it opens in its own window as "Sunflower", with a petal icon drawn from the dial.
 - **What is playing.** The card under the dial shows the station's text. For a song it
   looks up the cover, album, year and a short artist bio; for a show it offers a
   "listen again" link. "Earlier on" lists the last texts of the station. Umlauts and

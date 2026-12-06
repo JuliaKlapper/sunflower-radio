@@ -300,9 +300,10 @@ Status
 ------
 
 Working. Sunflower Radio runs on a Raspberry Pi Zero 2 W with the uGreen board;
-the knob, the web UI on phones and computers, and the rescan were tried on the real
-device. The tests (pytest, vitest, Playwright) run against a fake `radio_cli`, in CI
-on every change. [CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
+the knob, the web UI on phones and computers, the rescan and the WiFi fallback to a
+phone hotspot (while playing and at boot) were tried on the real device. The tests
+(pytest, vitest, Playwright) run against a fake `radio_cli`, in CI on every change.
+[CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
 
 
 How it was built

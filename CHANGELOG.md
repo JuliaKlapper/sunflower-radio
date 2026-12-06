@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 – 2026-12-05
+## 1.0.0 – 2026-12-06
 
 The first public release. Sunflower Radio replaces the original single-script
 controller of [simple-dab-radio](https://github.com/bablokb/simple-dab-radio) with an

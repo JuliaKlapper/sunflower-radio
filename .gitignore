@@ -21,6 +21,7 @@ web/playwright/.cache/
 # --- Local docs: notes, lessons and plans stay on this machine ---
 # Already-tracked files under docs/ stay tracked until removed with git rm --cached.
 docs/
+docs/commands.md
 
 # --- Personal Pi / WiFi targets (see tools/pi.env.example) ---
 tools/pi.env

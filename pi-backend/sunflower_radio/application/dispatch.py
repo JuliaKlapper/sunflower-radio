@@ -18,10 +18,11 @@ composition root (`__main__`) plugs those adapters in.
 """
 
 import asyncio
+import contextlib
 import enum
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import datetime
 
 from sunflower_radio.application.ports import (
@@ -44,6 +45,10 @@ logger = logging.getLogger("sunflower_radio")
 # press keeps its legacy meaning (toggle VOLUME ↔ TUNER). The button emits one
 # key-down and one key-up with no autorepeat, so "held" is just the interval.
 LONG_PRESS_SECONDS = 2.0
+
+# In TUNER mode the selection follows the knob at once, but the board is tuned
+# only after the knob has rested this long, so a fast turn is one tune.
+KNOB_TUNE_DELAY_SECONDS = 0.3
 
 # The live signal poll cadence (subscriber-gated) and the slower now-playing-text
 # beat: text is read only every Nth tick (plus promptly on tune), decoupled so
@@ -90,6 +95,7 @@ class Dispatcher:
         wall_clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
         settings_store: SettingsStore | None = None,
         save_delay: float = SAVE_DELAY_SECONDS,
+        tune_delay: float = KNOB_TUNE_DELAY_SECONDS,
     ) -> None:
         self._state = state
         # Where volume + station are saved on every change (None = don't save).
@@ -109,6 +115,17 @@ class Dispatcher:
         # Serializes EVERY board call (tune/volume/scan/poll reads) so the ~4 s
         # signal poll can never interleave with a tune or a 30 s scan.
         self._board_lock = asyncio.Lock()
+        # Knob and HTTP commands come before the slow now-playing text read: while
+        # one waits for (or holds) the board, the poll's `station_text()` is
+        # cancelled or not started (`_priority_board`).
+        self._priority_waiting = 0
+        self._text_read: asyncio.Task[str | None] | None = None
+        # The knob moved the selection in TUNER mode; tune once it rests.
+        self._knob_tune_delay = tune_delay
+        self._knob_tune_pending = False
+        # The station the board is tuned to, so a pending knob tune that an HTTP
+        # tune already covered is skipped.
+        self._tuned: Station | None = None
         # Set on every tune so the next poll tick refreshes now-playing text
         # promptly (off its slower beat), decoupled from the flaky `-D` read.
         self._text_dirty = False
@@ -155,6 +172,7 @@ class Dispatcher:
             if station is not None:
                 logger.info("tuning to #%d %s", station.id, station.name)
                 await self._board.tune(station)
+                self._tuned = station
 
     async def stop(self) -> None:
         """Save volume + station, then silence the board (graceful shutdown)."""
@@ -164,54 +182,139 @@ class Dispatcher:
 
     # ----------------------------------------------------------------- rotary
     async def run(self, source: EventSource) -> None:
-        """Consume events from the source until it is exhausted."""
-        async for event in source.events():
-            await self.handle(event)
+        """Consume knob events until the source is exhausted, coalescing a backlog.
+
+        A reader task moves events into a queue as they arrive; each turn of the
+        loop takes everything already waiting, so clicks that piled up behind a
+        slow board call become one board call (`_handle_batch`). In TUNER mode the
+        tune waits until no event arrived for the tune delay; when the source
+        ends, a pending tune happens at once.
+        """
+        queue: asyncio.Queue[Event | None] = asyncio.Queue()
+
+        async def read() -> None:
+            try:
+                async for event in source.events():
+                    queue.put_nowait(event)
+            finally:
+                queue.put_nowait(None)  # end of input (also when the source fails)
+
+        reader = asyncio.create_task(read())
+        getter: asyncio.Task[Event | None] | None = None
+        try:
+            while True:
+                if getter is None:
+                    getter = asyncio.create_task(queue.get())
+                timeout = self._knob_tune_delay if self._knob_tune_pending else None
+                done, _ = await asyncio.wait({getter}, timeout=timeout)
+                if not done:  # the knob rested
+                    await self._tune_after_knob()
+                    continue
+                batch = [getter.result()]
+                getter = None
+                while not queue.empty():
+                    batch.append(queue.get_nowait())
+                ended = None in batch
+                await self._handle_batch([e for e in batch if e is not None])
+                if ended:
+                    await self._tune_after_knob()
+                    break
+        finally:
+            if getter is not None:
+                getter.cancel()
+            if not reader.done():
+                reader.cancel()
+        await reader  # re-raise a failure of the source
+
+    async def _handle_batch(self, events: Sequence[Event]) -> None:
+        """Apply queued events in order, one board call per run of rotations.
+
+        A button event splits the runs: rotations before it, and a pending knob
+        tune, are applied first, so a mode toggle acts where the user pressed.
+        """
+        directions: list[int] = []
+        for event in events:
+            if isinstance(event, RotaryEvent):
+                directions.append(event.direction)
+                continue
+            await self._turn(directions)
+            directions = []
+            await self._tune_after_knob()
+            await self._handle_button(event)
+        await self._turn(directions)
+
+    async def _turn(self, directions: Sequence[int]) -> None:
+        """Apply knob clicks: VOLUME sets the board once; TUNER moves the selection only."""
+        if not directions:
+            return
+        if self._mode is Mode.VOLUME:
+            for direction in directions:
+                self._state.step_volume(direction)
+            await self._apply_volume()
+        else:
+            for direction in directions:
+                self._state.step_station(direction)
+            station = self._state.current_station
+            if station is not None:
+                logger.info("selection → #%d %s", station.id, station.name)
+                self._knob_tune_pending = True
+        await self._broadcast()
+
+    async def _tune_after_knob(self) -> None:
+        """Tune the station the knob selected, unless the board already plays it."""
+        if not self._knob_tune_pending:
+            return
+        self._knob_tune_pending = False
+        station = self._state.current_station
+        if station is None or station == self._tuned:
+            return
+        try:
+            await self._tune_and_report(station)
+        except Exception:  # a board failure must not kill the rotary loop
+            logger.exception("knob tune failed")
+            return
+        await self._broadcast()
 
     async def handle(self, event: Event) -> None:
+        """Apply one event at once (TUNER mode tunes without waiting for the knob to rest)."""
         if isinstance(event, ButtonEvent):
-            if event.pressed:
-                self._pressed_at = self._clock()
-                return
-            pressed_at, self._pressed_at = self._pressed_at, None
-            # A stray release (no recorded press) has no duration → treat as short.
-            held = None if pressed_at is None else self._clock() - pressed_at
-            if held is not None and held >= LONG_PRESS_SECONDS:
-                logger.info("long-press (%.1fs) → rescan", held)
-                try:
-                    await self.scan()
-                except RadioBusy:
-                    logger.info("long-press scan ignored: scan already running")
-                except Exception:  # a board/scan failure must not kill the rotary loop
-                    logger.exception("long-press scan failed")
-            else:  # short press (or stray release) toggles mode, matching legacy key_up
-                self._mode = Mode.TUNER if self._mode is Mode.VOLUME else Mode.VOLUME
-                logger.info("mode → %s", self._mode.name)
+            await self._handle_button(event)
             return
+        await self._turn([event.direction])
+        await self._tune_after_knob()
 
-        if isinstance(event, RotaryEvent):
-            if self._mode is Mode.VOLUME:
-                self._state.step_volume(event.direction)
-                logger.info("volume → %d%% (raw %d)", self._state.volume, self._state.raw_volume)
-                async with self._board_lock:
-                    await self._board.set_volume(self._state.raw_volume)
-                self._save_settings_soon()
-            else:
-                self._state.step_station(event.direction)
-                station = self._state.current_station
-                if station is not None:
-                    await self._tune_and_report(station)
-            await self._broadcast()
+    async def _handle_button(self, event: ButtonEvent) -> None:
+        if event.pressed:
+            self._pressed_at = self._clock()
+            return
+        pressed_at, self._pressed_at = self._pressed_at, None
+        # A stray release (no recorded press) has no duration → treat as short.
+        held = None if pressed_at is None else self._clock() - pressed_at
+        if held is not None and held >= LONG_PRESS_SECONDS:
+            logger.info("long-press (%.1fs) → rescan", held)
+            try:
+                await self.scan()
+            except RadioBusy:
+                logger.info("long-press scan ignored: scan already running")
+            except Exception:  # a board/scan failure must not kill the rotary loop
+                logger.exception("long-press scan failed")
+        else:  # short press (or stray release) toggles mode, matching legacy key_up
+            self._mode = Mode.TUNER if self._mode is Mode.VOLUME else Mode.VOLUME
+            logger.info("mode → %s", self._mode.name)
 
     # ------------------------------------------------------------ HTTP commands
     async def set_volume(self, volume: int) -> Snapshot:
         """Set the absolute volume (0-100, clamped), drive the board, broadcast."""
         self._state.volume = max(0, min(100, volume))
+        await self._apply_volume()
+        return await self._broadcast()
+
+    async def _apply_volume(self) -> None:
+        """Send the state's volume to the board ahead of any text read; save it soon."""
         logger.info("volume → %d%% (raw %d)", self._state.volume, self._state.raw_volume)
-        async with self._board_lock:
+        async with self._priority_board():
             await self._board.set_volume(self._state.raw_volume)
         self._save_settings_soon()
-        return await self._broadcast()
 
     async def set_station(self, station_id: int) -> Snapshot:
         """Tune to a station by its positional wire id; 404 if it isn't in the list."""
@@ -235,6 +338,7 @@ class Dispatcher:
         try:
             logger.info("scan starting — full ensemble rescan (~30s, audio drops)")
             selection = Selection.of(self._state.current_station)
+            self._tuned = None  # the scan reboots the board: nothing is tuned
             try:
                 async with self._board_lock:
                     result = await self._board.scan()
@@ -270,6 +374,7 @@ class Dispatcher:
         try:
             async with self._board_lock:
                 await self._board.tune(station)
+                self._tuned = station
                 self._state.signal = await self._board.read_signal()
         except Exception:
             logger.exception("retune after failed scan failed")
@@ -287,8 +392,9 @@ class Dispatcher:
         flag makes the next poll tick refresh the text off its slower beat —
         the flaky `-D` read is kept off the hot tune path.
         """
-        async with self._board_lock:
+        async with self._priority_board():
             await self._board.tune(station)
+            self._tuned = station
             signal = await self._board.read_signal()
         self._state.signal = signal
         self._state.station_text = None
@@ -307,6 +413,38 @@ class Dispatcher:
             signal["rssi"],
             int(signal["valid"]),
         )
+
+    @contextlib.asynccontextmanager
+    async def _priority_board(self) -> AsyncIterator[None]:
+        """Hold the board lock for a knob or HTTP command, ahead of the text read.
+
+        A running poll text read is cancelled (it is only a read; the next poll
+        retries) and none starts while a command waits, so a command waits at
+        most for the short signal read, never the multi-second `-D`.
+        """
+        self._priority_waiting += 1
+        try:
+            if self._text_read is not None:
+                self._text_read.cancel()
+            async with self._board_lock:
+                yield
+        finally:
+            self._priority_waiting -= 1
+
+    async def _read_station_text(self) -> tuple[bool, str | None]:
+        """Read the now-playing text unless a command needs the board: (read?, text)."""
+        if self._priority_waiting:
+            return False, None
+        self._text_read = asyncio.create_task(self._board.station_text())
+        try:
+            return True, await self._text_read
+        except asyncio.CancelledError:
+            current = asyncio.current_task()
+            if current is not None and current.cancelling():
+                raise  # the poll itself was cancelled, not just the read
+            return False, None
+        finally:
+            self._text_read = None
 
     def _save_settings_soon(self) -> None:
         """Save once no further volume change arrives within the save delay."""
@@ -372,11 +510,14 @@ class Dispatcher:
             signal = await self._board.read_signal()
             self._state.signal = signal
             if text_due or self._text_dirty:
-                text = await self._board.station_text()
-                before = self._state.station_text
-                self._state.set_station_text(text, self._wall_clock())
-                self._log_text_read(text, before)
-                self._text_dirty = False
+                read, text = await self._read_station_text()
+                if read:
+                    before = self._state.station_text
+                    self._state.set_station_text(text, self._wall_clock())
+                    self._log_text_read(text, before)
+                    self._text_dirty = False
+                else:  # a knob or HTTP command took the board: retry next poll
+                    self._text_dirty = True
         if station is not None:
             self._check_degrade(station.name, signal["fic"])
         await self._broadcast()

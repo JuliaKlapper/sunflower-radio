@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **The knob no longer lags.** Clicks that pile up while the board is busy are applied
+  together: one volume change, and in station mode one tune once the knob rests (the
+  display follows every click). Knob and web commands no longer wait for the slow
+  now-playing text read: it is cut short and retried on the next poll, and it can
+  never take longer than 6 seconds.
+
 ## 1.0.0 – 2026-12-06
 
 The first public release. Sunflower Radio replaces the original single-script

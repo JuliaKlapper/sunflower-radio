@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bloom" cx="50%" cy="50%" r="55%">
+      <stop offset="0" stop-color="hsl(330, 80%, 45%)" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#0d0c12" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="7" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#0d0c12"/>
+  <rect width="512" height="512" rx="112" fill="url(#bloom)"/>
+  <g transform="translate(256,262) scale(1)">
+    <path transform="rotate(337.5) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(251.25, 90%, 60%)"/>
+    <path transform="rotate(315) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(232.5, 90%, 60%)"/>
+    <path transform="rotate(292.5) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(213.75, 90%, 60%)"/>
+    <path transform="rotate(270) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(195, 90%, 60%)"/>
+    <path transform="rotate(247.5) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(176.25, 90%, 60%)"/>
+    <path transform="rotate(225) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(157.5, 90%, 60%)"/>
+    <path transform="rotate(202.5) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(138.75, 90%, 60%)"/>
+    <path transform="rotate(180) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(120, 90%, 60%)"/>
+    <path transform="rotate(157.5) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(101.25, 90%, 60%)"/>
+    <path transform="rotate(135) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(82.5, 90%, 60%)"/>
+    <path transform="rotate(112.5) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(63.75, 90%, 60%)"/>
+    <path transform="rotate(90) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(45, 90%, 60%)"/>
+    <path transform="rotate(67.5) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(26.25, 90%, 60%)"/>
+    <path transform="rotate(45) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(7.5, 90%, 60%)"/>
+    <path transform="rotate(22.5) translate(0,-92)" d="M0,0 Q21,-53.1 0,-118 Q-21,-53.1 0,0Z" fill="hsl(348.75, 90%, 60%)"/>
+    <path transform="rotate(0) translate(0,-92)" d="M0,0 Q30,-67.5 0,-150 Q-30,-67.5 0,0Z" fill="hsl(330, 90%, 60%)" filter="url(#glow)"/>
+    <circle r="70" fill="#2a1a2c" stroke="rgba(255,255,255,0.14)" stroke-width="4"/>
+    <circle r="26" fill="hsl(330, 90%, 60%)" filter="url(#glow)"/>
+  </g>
+</svg>

@@ -7,7 +7,10 @@ NO stray `sudo` (the bug the legacy file shipped). The fake records argv to a lo
 file; the assertions read that log.
 """
 
+import asyncio
 import json
+import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -187,3 +190,58 @@ def test_unreadable_saved_stations_is_a_board_error(tmp_path: Path, capture: str
     cli = RadioCli(path=str(FAKE), scan_dir=tmp_path, stations_path=cache)
     with pytest.raises(BoardError):
         cli.saved_stations()
+
+
+# ------------------------------------------------------- slow station text
+def _wait_for_pid(pidfile: Path) -> int:
+    """The pid the fake wrote once it started (it is written before any sleep)."""
+    deadline = time.monotonic() + 5
+    while not pidfile.exists() or not pidfile.read_text():
+        assert time.monotonic() < deadline, "fake radio_cli never started"
+        time.sleep(0.01)
+    return int(pidfile.read_text())
+
+
+def _is_gone(pid: int) -> bool:
+    """True once the process has exited AND been reaped (a zombie still answers kill 0)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+async def test_station_text_past_its_limit_is_killed_and_returns_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The real board's `-D` once took 18.5 s despite `-z 5`; the board lock must
+    # never be held that long, so the read is cut off and reads as "no text".
+    pidfile = tmp_path / "pid"
+    monkeypatch.setenv("FAKE_RADIO_CLI_PIDFILE", str(pidfile))
+    monkeypatch.setenv("FAKE_RADIO_CLI_TEXT_SLEEP", "30")
+    cli = RadioCli(
+        path=str(FAKE),
+        scan_dir=tmp_path,
+        stations_path=tmp_path / "stations.json",
+        text_timeout=0.5,
+    )
+    started = time.monotonic()
+    assert await cli.station_text() is None
+    assert time.monotonic() - started < 5
+    assert _is_gone(_wait_for_pid(pidfile))
+
+
+async def test_cancelled_station_text_kills_and_reaps_the_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A knob turn aborts the read by cancelling it: no orphan may keep the board busy.
+    pidfile = tmp_path / "pid"
+    monkeypatch.setenv("FAKE_RADIO_CLI_PIDFILE", str(pidfile))
+    monkeypatch.setenv("FAKE_RADIO_CLI_TEXT_SLEEP", "30")
+    cli = RadioCli(path=str(FAKE), scan_dir=tmp_path, stations_path=tmp_path / "stations.json")
+    read = asyncio.create_task(cli.station_text())
+    pid = await asyncio.to_thread(_wait_for_pid, pidfile)
+    read.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await read
+    assert _is_gone(pid)

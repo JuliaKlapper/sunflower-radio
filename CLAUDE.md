@@ -38,7 +38,10 @@ Hexagonal architecture; the folder is the layer and every import points inward.
 - `domain/` — pure entities and rules: `Station`, `RadioState` (volume clamp,
   0-100 → 0-63 board volume, station wraparound, selection reconciliation).
 - `application/` — `ports.py` (the Protocols the core needs) and `dispatch.py`
-  (event or command → state change → board call → publish).
+  (event or command → state change → board call → publish). `run()` coalesces
+  queued knob clicks (one `set_volume`; in TUNER mode the selection is broadcast
+  at once and the tune waits until the knob rests). Knob and HTTP commands
+  (not scan) cancel the poll's slow `station_text()` read to get the board.
 - `infrastructure/inbound/` — `api.py` (FastAPI routes, SSE, static UI, cache
   headers) and `events.py` (evdev decode for the knob).
 - `infrastructure/outbound/` — `radio_cli.py` (the board adapter, scan parsing,

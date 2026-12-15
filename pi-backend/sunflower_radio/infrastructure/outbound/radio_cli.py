@@ -33,6 +33,11 @@ _SCAN_FILENAME = "ensemblescan__.json"
 # banner instead of a label). Kept off the hot tune path (Phase 2 cadence).
 _STATION_TEXT_WAIT = 5
 
+# `-z` does not bound the read: one `-D` call on the Pi took 18.5 s, holding the
+# board lock the whole time. Past this hard limit the process is killed and the
+# read counts as "no text"; the next poll tries again.
+STATION_TEXT_TIMEOUT_SECONDS = 6.0
+
 # DAB text is EBU Latin (ETSI TS 101 756, table C.1), not CP1252: 0x91 is "ä",
 # not "‘". Bytes 0x80-0xFF in table order; below 0x80 it matches ASCII.
 _EBU_LATIN_HIGH = (
@@ -177,8 +182,15 @@ def _parse_station_text(raw: bytes) -> str | None:
 class RadioCli:
     """Async wrapper around the uGreen `radio_cli` board CLI; implements `ports.Board`."""
 
-    def __init__(self, path: str, scan_dir: Path, stations_path: Path) -> None:
+    def __init__(
+        self,
+        path: str,
+        scan_dir: Path,
+        stations_path: Path,
+        text_timeout: float = STATION_TEXT_TIMEOUT_SECONDS,
+    ) -> None:
         self._path = path
+        self._text_timeout = text_timeout
         # `scan()` runs radio_cli here (so its ensemblescan__.json lands in a
         # known, writable place) and reads the result back.
         self._scan_dir = scan_dir
@@ -229,16 +241,30 @@ class RadioCli:
         return _read_scan_file(self._stations_path).stations
 
     async def station_text(self) -> str | None:
-        """Read the live now-playing text (`-D`), decoded defensively; None if empty."""
-        raw = await self._run_bytes("-D", "-z", str(_STATION_TEXT_WAIT))
+        """Read the live now-playing text (`-D`), decoded defensively; None if empty.
+
+        A read past the time limit is killed and also gives None.
+        """
+        try:
+            raw = await self._run_bytes(
+                "-D", "-z", str(_STATION_TEXT_WAIT), timeout=self._text_timeout
+            )
+        except TimeoutError:
+            return None
         return _parse_station_text(raw)
 
     async def _run(self, *args: str, cwd: Path | None = None) -> str:
         """Run the board CLI and return decoded stdout (raises on non-zero exit)."""
         return (await self._run_bytes(*args, cwd=cwd)).decode()
 
-    async def _run_bytes(self, *args: str, cwd: Path | None = None) -> bytes:
-        """Run the board CLI and return raw stdout bytes; `BoardError` on a non-zero exit."""
+    async def _run_bytes(
+        self, *args: str, cwd: Path | None = None, timeout: float | None = None
+    ) -> bytes:
+        """Run the board CLI and return raw stdout bytes; `BoardError` on a non-zero exit.
+
+        Past `timeout` (`TimeoutError`) or when cancelled, the process is killed
+        and reaped before the error propagates, so it never outlives the call.
+        """
         proc = await asyncio.create_subprocess_exec(
             self._path,
             *args,
@@ -248,7 +274,12 @@ class RadioCli:
             stdin=asyncio.subprocess.DEVNULL,
             cwd=None if cwd is None else str(cwd),
         )
-        stdout, stderr = await proc.communicate()
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout)
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
         if proc.returncode != 0:
             raise BoardError(
                 f"radio_cli {' '.join(args)} exited {proc.returncode}: "

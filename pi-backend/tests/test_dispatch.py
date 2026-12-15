@@ -14,7 +14,7 @@ they satisfy the Protocols structurally, so no fake inherits a real adapter.
 import asyncio
 import json
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -28,6 +28,7 @@ from sunflower_radio.application.ports import (
     RotaryEvent,
     ScanResult,
     Signal,
+    Snapshot,
 )
 from sunflower_radio.domain.state import RadioState, Selection, Settings
 from sunflower_radio.domain.stations import Station
@@ -602,3 +603,248 @@ async def test_stop_saves_settings_then_silences_the_board() -> None:
 
     assert store.load().volume == 30
     assert board.calls[-1] == "shutdown"
+
+
+# ------------------------------------------------- knob coalescing + priority
+class QueueSource:
+    """Implements `ports.EventSource` as a live knob: tests push clicks while it runs."""
+
+    def __init__(self) -> None:
+        self._queue: asyncio.Queue[Event | None] = asyncio.Queue()
+
+    def push(self, *events: Event) -> None:
+        for event in events:
+            self._queue.put_nowait(event)
+
+    def close(self) -> None:
+        self._queue.put_nowait(None)
+
+    async def events(self) -> AsyncIterator[Event]:
+        while (event := await self._queue.get()) is not None:
+            yield event
+
+
+class RecordingBoard(StubBoard):
+    """Records board calls with their arguments into a log shared with `RecordingPublisher`."""
+
+    def __init__(self, log: list[tuple[str, object]]) -> None:
+        super().__init__()
+        self.log = log
+        # While cleared, `set_volume` blocks: a slow board call the knob piles up behind.
+        self.volume_gate = asyncio.Event()
+        self.volume_gate.set()
+        # While cleared, `station_text` hangs like the Pi's 18 s `-D` read.
+        self.text_gate = asyncio.Event()
+        self.text_gate.set()
+        self.text_started = asyncio.Event()
+        self.text_aborted = False
+
+    async def set_volume(self, raw_0_63: int) -> None:
+        self.log.append(("volume", raw_0_63))
+        await self.volume_gate.wait()
+
+    async def tune(self, station: Station) -> None:
+        self.log.append(("tune", station.id))
+
+    async def station_text(self) -> str | None:
+        self.log.append(("text", None))
+        self.text_started.set()
+        try:
+            await self.text_gate.wait()
+        except asyncio.CancelledError:
+            self.text_aborted = True
+            raise
+        return "Song"
+
+    def calls_named(self, name: str) -> list[object]:
+        return [arg for call, arg in self.log if call == name]
+
+
+class RecordingPublisher:
+    """Implements `ports.Publisher`: logs the selected station id of every broadcast."""
+
+    def __init__(self, log: list[tuple[str, object]]) -> None:
+        self.log = log
+        self.subscriber_count = 1
+
+    async def publish(self, snapshot: Snapshot) -> None:
+        station = snapshot["station"]
+        self.log.append(("publish", None if station is None else station["id"]))
+
+
+def make_three_station_state() -> RadioState:
+    state = make_state()
+    state.stations.append(Station(id=2, name="Dlf", srvid=300, compid=30, tune_idx=5))
+    return state
+
+
+def recording_dispatcher(
+    state: RadioState | None = None, tune_delay: float = 0.0
+) -> tuple[Dispatcher, RecordingBoard, list[tuple[str, object]]]:
+    log: list[tuple[str, object]] = []
+    board = RecordingBoard(log)
+    dispatcher = Dispatcher(
+        state=state or make_three_station_state(),
+        board=board,
+        publisher=RecordingPublisher(log),
+        tune_delay=tune_delay,
+    )
+    return dispatcher, board, log
+
+
+async def until(condition: Callable[[], bool], timeout: float = 2.0) -> None:
+    """Yield to the loop until `condition` holds (fails the test after `timeout`)."""
+    async with asyncio.timeout(timeout):
+        while not condition():
+            await asyncio.sleep(0.005)
+
+
+def raw(volume: int) -> int:
+    return round(volume * 63 / 100)
+
+
+async def test_queued_volume_clicks_set_the_volume_once() -> None:
+    dispatcher, board, _ = recording_dispatcher()
+    await dispatcher.run(FakeEventSource([RotaryEvent(direction=1)] * 5))
+    assert board.calls_named("volume") == [raw(55)]
+
+
+async def test_clicks_behind_a_slow_volume_call_coalesce() -> None:
+    # The Pi symptom: clicks pile up behind a slow board call and drain one by one.
+    dispatcher, board, _ = recording_dispatcher()
+    board.volume_gate.clear()
+    source = QueueSource()
+    run = asyncio.create_task(dispatcher.run(source))
+    source.push(RotaryEvent(direction=1))
+    await until(lambda: board.calls_named("volume") == [raw(51)])
+    source.push(*[RotaryEvent(direction=1)] * 4)
+    await asyncio.sleep(0.02)
+    board.volume_gate.set()
+    source.close()
+    await run
+    assert board.calls_named("volume") == [raw(51), raw(55)]
+
+
+async def test_queued_tuner_clicks_tune_the_final_station_once() -> None:
+    dispatcher, board, log = recording_dispatcher()
+    script: list[Event] = [ButtonEvent(pressed=False), *[RotaryEvent(direction=1)] * 4]
+    await dispatcher.run(FakeEventSource(script))
+    # 0 → 4 clicks on three stations wraps to station 1; the selection is
+    # broadcast before the (single) tune.
+    assert board.calls_named("tune") == [1]
+    assert log.index(("publish", 1)) < log.index(("tune", 1))
+
+
+async def test_tuner_waits_for_the_knob_to_rest_before_tuning() -> None:
+    dispatcher, board, log = recording_dispatcher(tune_delay=0.3)
+    source = QueueSource()
+    run = asyncio.create_task(dispatcher.run(source))
+    source.push(ButtonEvent(pressed=False), RotaryEvent(direction=1))
+    await until(lambda: ("publish", 1) in log)  # the UI follows at once…
+    await asyncio.sleep(0.1)
+    source.push(RotaryEvent(direction=1))
+    await until(lambda: ("publish", 2) in log)
+    assert board.calls_named("tune") == []  # …but nothing is tuned while turning
+    await until(lambda: board.calls_named("tune") == [2])
+    source.close()
+    await run
+    assert board.calls_named("tune") == [2]
+
+
+async def test_a_button_press_splits_queued_clicks() -> None:
+    dispatcher, board, log = recording_dispatcher()
+    script: list[Event] = [
+        RotaryEvent(direction=1),
+        RotaryEvent(direction=1),  # volume 50 → 52
+        ButtonEvent(pressed=False),  # → TUNER
+        RotaryEvent(direction=1),
+        RotaryEvent(direction=1),  # station 0 → 2
+        ButtonEvent(pressed=False),  # → VOLUME: the pending tune happens first
+        RotaryEvent(direction=-1),  # volume 52 → 51
+    ]
+    await dispatcher.run(FakeEventSource(script))
+    calls = [entry for entry in log if entry[0] in ("volume", "tune")]
+    assert calls == [("volume", raw(52)), ("tune", 2), ("volume", raw(51))]
+
+
+async def test_an_http_tune_makes_the_pending_knob_tune_redundant() -> None:
+    dispatcher, board, _ = recording_dispatcher(tune_delay=0.2)
+    source = QueueSource()
+    run = asyncio.create_task(dispatcher.run(source))
+    source.push(ButtonEvent(pressed=False), RotaryEvent(direction=1))
+    await asyncio.sleep(0.05)
+    await dispatcher.set_station(1)  # the UI picks the station the knob points at
+    await asyncio.sleep(0.3)
+    source.close()
+    await run
+    assert board.calls_named("tune") == [1]
+
+
+async def _poll_stuck_in_text_read(
+    dispatcher: Dispatcher, board: RecordingBoard
+) -> asyncio.Task[None]:
+    board.text_gate.clear()
+    poll = asyncio.create_task(dispatcher.poll_once(text_due=True))
+    await until(board.text_started.is_set)
+    return poll
+
+
+async def test_a_knob_click_aborts_the_text_read() -> None:
+    dispatcher, board, _ = recording_dispatcher()
+    poll = await _poll_stuck_in_text_read(dispatcher, board)
+    async with asyncio.timeout(1):
+        await dispatcher.run(FakeEventSource([RotaryEvent(direction=1)]))
+        await poll
+    assert board.calls_named("volume") == [raw(51)]
+    assert board.text_aborted
+
+
+@pytest.mark.parametrize("command", ["volume", "station"])
+async def test_an_http_command_aborts_the_text_read(command: str) -> None:
+    dispatcher, board, _ = recording_dispatcher()
+    poll = await _poll_stuck_in_text_read(dispatcher, board)
+    async with asyncio.timeout(1):
+        if command == "volume":
+            await dispatcher.set_volume(20)
+        else:
+            await dispatcher.set_station(2)
+        await poll
+    assert board.text_aborted
+
+
+async def test_an_aborted_text_read_keeps_the_text_and_retries() -> None:
+    state = make_three_station_state()
+    dispatcher, board, _ = recording_dispatcher(state)
+    state.station_text = "Old song"
+    poll = await _poll_stuck_in_text_read(dispatcher, board)
+    async with asyncio.timeout(1):
+        await dispatcher.set_volume(20)
+        await poll
+    assert state.station_text == "Old song"
+    board.text_gate.set()
+    await dispatcher.poll_once(text_due=False)  # off-beat, but the read is still owed
+    assert board.calls_named("text") == [None, None]
+    assert state.station_text == "Song"
+
+
+async def test_a_waiting_command_skips_the_text_read() -> None:
+    # A command that arrives during the signal read must not wait for a text
+    # read that has not even started yet.
+    dispatcher, board, _ = recording_dispatcher()
+    board.text_gate.clear()
+    poll = asyncio.create_task(dispatcher.poll_once(text_due=True))
+    command = asyncio.create_task(dispatcher.set_volume(20))
+    async with asyncio.timeout(1):
+        await asyncio.gather(poll, command)
+    assert board.calls_named("text") == []
+
+
+async def test_a_scan_does_not_abort_the_text_read() -> None:
+    dispatcher, board, _ = recording_dispatcher()
+    poll = await _poll_stuck_in_text_read(dispatcher, board)
+    scan = asyncio.create_task(dispatcher.scan())
+    await asyncio.sleep(0.05)
+    assert not board.text_aborted
+    board.text_gate.set()
+    await asyncio.gather(poll, scan)
+    assert not board.text_aborted

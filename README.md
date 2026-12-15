@@ -142,7 +142,8 @@ Usage
 
 - Turn: adjust volume
 - Press once (short): switch to station-tuning mode
-- Turn: change station
+- Turn: change station (the display follows each click; the radio tunes once
+  the knob rests for a moment)
 - Press again (short): switch back to volume mode
 - **Hold ≥ 2 s (long press): trigger a full ensemble rescan** (same as the web
   Rescan button); audio resumes on the previously selected station when it
